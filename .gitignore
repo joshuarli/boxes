@@ -1,0 +1,16 @@
+# OpenTofu local state (contains infrastructure details)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+terraform.tfvars
+*.auto.tfvars
+
+# Do commit .terraform.lock.hcl after the first successful init.
+.DS_Store

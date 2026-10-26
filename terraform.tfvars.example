@@ -1,0 +1,14 @@
+# Optional overrides (copy to terraform.tfvars, which is gitignored).
+# project_id      = "default-512823"
+# region          = "us-west1"
+# zone            = "us-west1-b"
+# instance_name   = "boxes"
+#
+# Remains within the intended Always Free footprint:
+# public_ipv4 = false
+#
+# After joining Tailscale, remove the public SSH firewall rule:
+# allow_public_ssh = false
+#
+# Or restrict SSH to your current IPv6 address before enrolling:
+# ssh_source_ranges = ["2001:db8::1234/128"]
