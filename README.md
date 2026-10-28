@@ -27,7 +27,7 @@ cd boxes
 make
 ```
 
-The default `make` updates/installs the newest Homebrew OpenTofu, authenticates with `gcloud` and application-default credentials if necessary, enables Compute Engine and IAM APIs, generates `~/.ssh/boxes_gce_ed25519` if absent, runs `tofu init`, then runs an **interactive** `tofu apply`.
+The default `make` installs OpenTofu via Homebrew only if missing (never upgrades), authenticates with `gcloud` and application-default credentials if necessary, enables Compute Engine and IAM APIs, generates `~/.ssh/boxes_gce_ed25519` if absent, runs `tofu init`, then runs `tofu plan` without applying anything. Rerunning `make` is safe: it converges dependencies and reports planned changes. Run `make apply` for an **interactive** `tofu apply`.
 
 Then:
 
@@ -39,16 +39,17 @@ sudo tailscale up      # on the VM: open the printed login URL to join your tail
 tailscale ip -4        # on the VM: Tailscale IPv4 address (not a public IPv4)
 ```
 
-Once your laptop can connect over Tailscale, you can close public inbound SSH by setting `allow_public_ssh = false` in `terraform.tfvars` and rerunning `make`. Then use `ssh ubuntu@<tailscale-ip>` over Tailscale. Don't close bootstrap SSH until this path works.
+Once your laptop can connect over Tailscale, you can close public inbound SSH by setting `allow_public_ssh = false` in `terraform.tfvars` and running `make apply`. Then use `ssh ubuntu@<tailscale-ip>` over Tailscale. Don't close bootstrap SSH until this path works.
 
 ## Everyday operations
 
 ```sh
-make plan             # preview infrastructure changes
-make                  # apply with confirmation
+make plan             # preview infrastructure changes (default; applies nothing)
+make                  # same as make plan
+make apply            # apply with confirmation
 make ssh              # SSH via the current public IPv6
 make destroy          # destroy with confirmation; deletes boot disk/data
-make upgrade          # opt in to newest compatible 8.x Google provider
+make upgrade          # install newest Homebrew OpenTofu, opt in to newest compatible 8.x Google provider
 make fmt
 make validate
 ```
@@ -60,7 +61,7 @@ The OpenTofu state is **local** and intentionally ignored by Git. Back it up sec
 ## Important limitations and cost controls
 
 1. **IPv6-only internet reachability:** The VM has internal IPv4, but no external IPv4 or Cloud NAT. IPv4-only internet endpoints cannot be reached. This can also cause `apt` or Tailscale installation to fail if an upstream package mirror lacks IPv6. Check `sudo tail -n 100 /var/log/cloud-init-output.log` if cloud-init fails. Tailscale supports IPv6, but its connectivity still depends on external services being reachable over IPv6.
-2. **Paid IPv4 fallback:** Set `public_ipv4 = true` in `terraform.tfvars` and `make` to obtain an ephemeral public IPv4 address (currently approximately $0.005/hour, **not Always Free**). Remove it afterward if you need only a one-time bootstrap. For IPv4 SSH access you must also explicitly add a restricted IPv4 CIDR to `ssh_source_ranges`; the default firewall allows only public IPv6 SSH.
+2. **Paid IPv4 fallback:** Set `public_ipv4 = true` in `terraform.tfvars` and `make apply` to obtain an ephemeral public IPv4 address (currently approximately $0.005/hour, **not Always Free**). Remove it afterward if you need only a one-time bootstrap. For IPv4 SSH access you must also explicitly add a restricted IPv4 CIDR to `ssh_source_ranges`; the default firewall allows only public IPv6 SSH.
 3. **1 GB outbound allowance:** Updates and Tailscale traffic consume egress. Don't treat a free VM as a free high-bandwidth exit node.
 4. **Cost protection:** Create a budget alert in Cloud Billing for this project, preferably near $1, but remember budgets do **not** shut down resources or cap charges. Check costs periodically.
 5. **No CI apply:** Infrastructure is intentionally deployed only from your machine; no cloud credentials or state are placed in GitHub Actions.
