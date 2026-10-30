@@ -27,7 +27,7 @@ cd boxes
 make
 ```
 
-The default `make` installs OpenTofu via Homebrew only if missing (never upgrades), authenticates with `gcloud` and application-default credentials if necessary, enables Compute Engine and IAM APIs, generates `~/.ssh/boxes_gce_ed25519` if absent, runs `tofu init`, then runs `tofu plan` without applying anything. Rerunning `make` is safe: it converges dependencies and reports planned changes. Run `make apply` for an **interactive** `tofu apply`.
+The default `make` installs OpenTofu via Homebrew only if missing (never upgrades), authenticates with `gcloud` and application-default credentials if necessary, enables Compute Engine and IAM APIs, generates `~/.ssh/boxes_gce_ed25519` if absent, runs `tofu init`, formats and validates, then runs `tofu plan` without applying anything. Rerunning `make` is safe: it converges dependencies and reports planned changes. Run `make apply` for an **interactive** `tofu apply`.
 
 Then:
 
@@ -44,15 +44,18 @@ Once your laptop can connect over Tailscale, you can close public inbound SSH by
 ## Everyday operations
 
 ```sh
-make plan             # preview infrastructure changes (default; applies nothing)
-make                  # same as make plan
-make apply            # apply with confirmation
-make ssh              # SSH via the current public IPv6
-make destroy          # destroy with confirmation; deletes boot disk/data
-make upgrade          # install newest Homebrew OpenTofu, opt in to newest compatible 8.x Google provider
+make               # safe preview: setup + plan, changes nothing (same as make plan)
+make plan          # preview infrastructure changes (default; applies nothing)
+make apply         # setup + interactive apply (confirmation required)
+make output        # show provisioned addresses
+make ssh           # SSH via the current public IPv6
+make destroy       # destroy with confirmation; deletes boot disk/data
 make fmt
 make validate
+make upgrade       # install newest Homebrew OpenTofu, opt in to newest compatible 8.x Google provider
 ```
+
+All setup (OpenTofu install, auth, APIs, SSH key, init, format, validate) runs automatically as part of `make` and `make apply`, so there are no separate setup commands. `make UPGRADE=1 apply` also upgrades the provider within the 8.x constraint.
 
 Override the project with `make PROJECT_ID=other-project`; other settings belong in `terraform.tfvars` (see `terraform.tfvars.example`).
 
