@@ -17,7 +17,7 @@ export GOOGLE_APPLICATION_CREDENTIALS := $(BOXES_ADC)
 export TF_VAR_project_id := $(PROJECT_ID)
 export TF_VAR_ssh_public_key_file := $(SSH_KEY).pub
 
-.PHONY: help plan apply output ssh destroy fmt validate upgrade install-tofu
+.PHONY: help plan apply output ssh destroy fmt validate upgrade install-tofu billing
 
 help:
 	@printf '%s\n' 'make          Set up everything and preview changes (applies nothing)' \
@@ -98,8 +98,29 @@ _auth: _tofu
 	fi
 	@gcloud auth application-default set-quota-project "$(PROJECT_ID)" >/dev/null 2>&1 || true
 
-_apis: _auth
-	@gcloud services enable compute.googleapis.com iam.googleapis.com --project="$(PROJECT_ID)" --account="$(GCLOUD_ACCOUNT)"
+billing: _auth
+	@if test "$$(gcloud billing projects describe "$(PROJECT_ID)" --account="$(GCLOUD_ACCOUNT)" --format='value(billingEnabled)')" = True; then \
+	  echo "Billing already enabled for $(PROJECT_ID)"; \
+	else \
+	  account=$$(gcloud billing accounts list --filter='open=true' --format='value(name)' --account="$(GCLOUD_ACCOUNT)"); \
+	  count=$$(printf '%s\n' "$$account" | grep -c . || true); \
+	  test "$$count" -eq 1 || { \
+	    if test "$$count" -eq 0; then \
+	      echo "No OPEN billing accounts: create one at https://console.cloud.google.com/billing/create (needs a payment profile; gcloud cannot do this step), then rerun make billing." >&2; \
+	    else \
+	      echo "Found $$count OPEN billing accounts: refusing to guess. Link one by hand with: gcloud billing projects link $(PROJECT_ID) --billing-account=ACCOUNT_ID" >&2; \
+	    fi; \
+	    exit 1; \
+	  }; \
+	  gcloud billing projects link "$(PROJECT_ID)" --billing-account="$$account" --account="$(GCLOUD_ACCOUNT)"; \
+	fi
+
+_apis: billing
+	@gcloud services enable compute.googleapis.com iam.googleapis.com --project="$(PROJECT_ID)" --account="$(GCLOUD_ACCOUNT)" || { \
+	  echo "Enabling APIs failed: billing may not be linked to $(PROJECT_ID)." >&2; \
+	  echo "Run 'make billing' (create an account first at https://console.cloud.google.com/billing/create if you have none), then rerun." >&2; \
+	  exit 1; \
+	}
 
 _key:
 	@mkdir -p "$(dir $(SSH_KEY))"

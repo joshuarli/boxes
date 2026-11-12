@@ -16,7 +16,7 @@ The resources target Google's Always Free allowance, **not a guaranteed $0 bill*
 ## Prerequisites
 
 - macOS with [Homebrew](https://brew.sh/), `make`, `ssh-keygen`, and the [Google Cloud CLI](https://cloud.google.com/sdk/docs/install) (`brew install --cask google-cloud-sdk`).
-- Project `default-512823` must exist, have a linked billing account and permissions to enable APIs and create Compute Engine/IAM resources.
+- Project `default-512823` must exist, with permission to link billing, enable APIs, and create Compute Engine/IAM resources. `make` links billing automatically when exactly one OPEN billing account exists; with none, create one first at [Create a Google Cloud billing account](https://console.cloud.google.com/billing/create).
 - Your laptop needs **working IPv6 internet access** to SSH to the default VM. Check with `curl -6 https://ifconfig.co`. If you do not have IPv6, see the IPv4 note below.
 
 ## Deploy
@@ -27,7 +27,7 @@ cd boxes
 make
 ```
 
-The default `make` installs OpenTofu via Homebrew only if missing (never upgrades), authenticates with `gcloud` and application-default credentials if necessary, enables Compute Engine and IAM APIs, generates `~/.ssh/boxes_gce_ed25519` if absent, runs `tofu init`, formats and validates, then runs `tofu plan` without applying anything. Rerunning `make` is safe: it converges dependencies and reports planned changes. Run `make apply` for an **interactive** `tofu apply`.
+The default `make` installs OpenTofu via Homebrew only if missing (never upgrades), authenticates with `gcloud` and application-default credentials if necessary, links the billing account (`make billing`), enables Compute Engine and IAM APIs, generates `~/.ssh/boxes_gce_ed25519` if absent, runs `tofu init`, formats and validates, then runs `tofu plan` without applying anything. Rerunning `make` is safe: it converges dependencies and reports planned changes. Run `make apply` for an **interactive** `tofu apply`.
 
 Then:
 
