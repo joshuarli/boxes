@@ -24,5 +24,8 @@ setup: | $(TMPDIR)
 check: | $(TMPDIR)
 	@$(BUILDLIB) tools/tasks.xsh run check
 
-infra-login infra-plan infra-apply infra-output:
+.tools/bin/xsh:
+	@echo 'run: make setup' >&2; exit 1
+
+infra-login infra-plan infra-apply infra-output: | .tools/bin/xsh
 	@$(INFRA) $(@:infra-%=%)

@@ -17,6 +17,21 @@ test help_goes_to_stdout_and_usage_errors_to_stderr {
   assert refused.code == 2 and refused.stdout == "" and "boxes -h" in refused.stderr
 }
 
+test a_redirected_version_is_one_stable_line {
+  let out = boxes(["--version"])?
+  assert out.code == 0 and out.stderr == "" and out.stdout == "boxes 0.1.0\n"
+}
+
+test infra_refuses_bad_usage_before_it_needs_credentials {
+  let xsh = fs.cwd()? / ".tools/bin/xsh"
+  let help = run.capture --text $xsh infra/infra.xsh --
+  assert help.status.ok and "infra-plan" in help.stdout
+  for words in [["destroy"], ["plan", "extra"]] {
+    let refused = run.capture --text $xsh infra/infra.xsh -- @words
+    assert refused.status.exit_code()? == 2 and refused.stdout == "" and words[-1] in refused.stderr
+  }
+}
+
 test doctor_json_is_one_document {
   let out = boxes(["doctor", "--local", "--json"])?
   assert out.code == 0 and out.stderr == ""

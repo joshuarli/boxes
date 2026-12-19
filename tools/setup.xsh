@@ -51,7 +51,10 @@ proc install_source(item: locks.Input, cache: Path, bin: Path) -> Result[Unit, E
   let tree = entry / "tree"
   if !tree.exists()? {
     let archive_file = locks.fetch_input(item, entry / "archive.tar.gz")?
-    safe_extract.extract(archive_file, tree)?
+    let staged = fs.temp_sibling(tree)?
+    defer staged.remove()
+    safe_extract.extract(archive_file, staged)?
+    staged.rename(to: tree)?
     archive_file.remove()?
   }
   link(bin, program, tree / member)
@@ -60,7 +63,8 @@ proc install_source(item: locks.Input, cache: Path, bin: Path) -> Result[Unit, E
 proc setup(root: Path) -> Result[Unit, Error] {
   let triple = targets.native_target()?.triple
   let sources = locks.load_sources(root / "sources.lock.json")?
-  let home_cache = env.get_or("XDG_CACHE_HOME", env.get_or("HOME", "")? + "/.cache")?
+  let home = env.get_or("HOME", "")?
+  let home_cache = env.get_or("XDG_CACHE_HOME", if home == "" { "" } else { f"{home}/.cache" })?
   if !home_cache.starts_with("/") {
     return Err(SetupError.Failed("set HOME or XDG_CACHE_HOME to an absolute path"))
   }

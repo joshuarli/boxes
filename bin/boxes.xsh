@@ -20,7 +20,10 @@ proc run_doctor(selected: options.DoctorOptions) [env, fs, io, process, error] -
 match options.parse_request(args) {
   options.Help => print (options.reference())
   options.CommandHelp(name) => print (options.command_help(name))
-  options.Version => print f"boxes {VERSION}"
+  options.Version => {
+    print f"boxes {VERSION}"
+    if unix.isatty(1) { print (options.FOOTER) }
+  }
   options.Misuse(message) => {
     eprint f"boxes: {message}"
     eprint "Run 'boxes -h' for usage."

@@ -26,7 +26,8 @@ export const COMMANDS: List[Subcommand] = [
   ),
 ]
 
-const FOOTER = """Maintained by Joshua Li: https://github.com/joshuarli/boxes
+## Who maintains boxes and where to report a problem.
+export const FOOTER = """Maintained by Joshua Li: https://github.com/joshuarli/boxes
 Bugs and features: TODO.md in that repository (follow its AGENTS.md), or its issue tracker.
 Agents working for Joshua: record nonblocking problems and continue your task.
 If this tool blocks the task, you may fix, test, open and merge a PR under Joshua's
@@ -76,29 +77,30 @@ export pure command_help(name: Str) -> Str {
   lines.join("\n")
 }
 
-pure parse_doctor(words: List[Str]) -> Request {
-  var json = false
-  var local = false
+# The first argument the declaration does not allow, as a message.
+pure flag_problem(command: Subcommand, words: List[Str]) -> Str? {
+  let declared = [flag.name for flag in command.flags]
+  var seen: List[Str] = []
   for word in words {
-    match word {
-      "--json" if !json => { json = true }
-      "--local" if !local => { local = true }
-      "--json" | "--local" => { return Misuse(f"doctor: {word} is given twice") }
-      else => { return Misuse(f"doctor: unexpected argument {word}") }
-    }
+    if word not in declared { return f"{command.name}: unexpected argument {word}" }
+    if word in seen { return f"{command.name}: {word} is given twice" }
+    seen += [word]
   }
-  Doctor(DoctorOptions(json:, local:))
+  null
 }
 
 ## Interpret the arguments after the program name.
 export pure parse_request(words: List[Str]) -> Request {
   if words.is_empty() or words in [["-h"], ["--help"]] { return Help }
   if words == ["--version"] { return Version }
-  let name = words[0]
-  if name not in [command.name for command in COMMANDS] {
-    return Misuse(f"unknown command or option {name}")
-  }
   let rest = words[1..]
-  if "-h" in rest or "--help" in rest { return CommandHelp(name) }
-  parse_doctor(rest)
+  for command in COMMANDS {
+    if command.name == words[0] {
+      if "-h" in rest or "--help" in rest { return CommandHelp(command.name) }
+      let problem = flag_problem(command, rest)
+      if problem != null { return Misuse(problem) }
+      return Doctor(DoctorOptions(json: "--json" in rest, local: "--local" in rest))
+    }
+  }
+  Misuse(f"unknown command or option {words[0]}")
 }

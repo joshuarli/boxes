@@ -21,7 +21,9 @@ let catalog = task_runner.Catalog(
 # A hook cannot set the script's bindings, and its environment writes can fail during `par-map`
 # (https://github.com/laputa-systems/xsh/issues/266), so it records its signal in a file for the
 # deferred `reraise`.
-let interrupted = fs.temp_sibling(fp"{env.get_or("TMPDIR", "/tmp")?}/boxes-tasks")?
+let scratch = root / ".work/tmp"
+scratch.mkdir(parents: true)?
+let interrupted = fs.temp_sibling(scratch / "boxes-tasks")?
 defer task_runner.reraise(interrupted)
 
 on SIGHUP [fs, process, error] {
