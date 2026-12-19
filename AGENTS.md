@@ -6,6 +6,8 @@ Read the [charter](docs/charter.md) before design decisions and the [roadmap](do
 
 - `bin/boxes`: the entry point; `bin/boxes.xsh` dispatches to `lib/`.
 - `lib/options.xsh`: the one declaration of every command; parsing and help both come from it.
+- `lib/engine.xsh`: environments, and the operations that change them and recover from interruption.
+- `templates/`: one file for each way to make an environment.
 - `tools/setup.xsh`, `tools/tasks.xsh`: toolchain setup and the repository's tasks, run by Buildlib.
 - `bootstrap/`: Buildlib's task entry, copied verbatim, and its lock. Never edit either by hand.
 - `sources.lock.json`, `tools.lock.json`: upstream and owned tool pins.

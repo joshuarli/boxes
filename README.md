@@ -2,7 +2,7 @@
 
 Personal remote development environments: one small always-on control host, reached over SSH and Tailscale, with larger builds sent to machines that can do them.
 
-This repository is at the foundation stage. The `boxes` command can check its own setup; creating and using environments is [planned](docs/roadmap.md).
+Today `boxes` makes, runs commands in and removes environments on the machine you are using. Detached jobs, copies and remote environments are [planned](docs/roadmap.md).
 
 ## Set up
 
@@ -17,7 +17,18 @@ bin/boxes doctor
 
 ## Use
 
-`bin/boxes -h` prints every command. Commands that report something take `--json`. Exit status is 0 on success, 1 on failure and 2 on a usage error.
+```sh
+bin/boxes new demo --template native
+bin/boxes exec demo -- git clone https://github.com/joshuarli/boxes .
+bin/boxes ls
+bin/boxes rm demo
+```
+
+An environment is a named workspace. The `native` template, the only one so far, separates nothing: commands run as you, directly on your machine. `rm` refuses when it finds work that is not committed and pushed, or cannot tell, unless you pass `--discard`. It does not count files that Git ignores. An interrupted `new` or `rm` needs no repair: the next `new` or `rm` of that name settles it.
+
+Environments live in `~/.local/share/boxes`. Set `BOXES_DATA` to use another directory.
+
+`bin/boxes -h` prints every command. Commands that report something take `--json`. Exit status is 0 on success, 1 on failure and 2 on a usage error. `exec` returns the command's own status, or 125 if boxes failed first, 126 if the command could not be run and 127 if it was not found.
 
 ## Read more
 
