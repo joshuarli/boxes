@@ -255,7 +255,8 @@ pure job_request(command: Subcommand, words: Words) -> Request {
     Ok(job) if job > 0 => match command.name {
       "jobs logs" => JobsLogs(LogsOptions(name:, job:, follow: "-f" in words.flags))
       "jobs wait" => JobsWait(JobOptions(name:, job:))
-      else => JobsKill(JobOptions(name:, job:))
+      "jobs kill" => JobsKill(JobOptions(name:, job:))
+      else => misuse(command, "is declared but not implemented")
     }
     else => misuse(command, f"JOB must be a number, not {words.operands[1]}")
   }

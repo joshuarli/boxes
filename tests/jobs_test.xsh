@@ -90,6 +90,22 @@ test kill_ends_the_whole_job_and_says_so {
   }
 }
 
+test kill_waits_for_a_job_that_is_still_starting {
+  tempdir dir {
+    let data = make(dir)?
+    let number = detach_and_wait(data, ["sleep", "300"])?
+    let id = support.names(data / "environments")?[0]
+    let starting = fs.lock(data / "environments" / id / "jobs" / number / "lock")?
+    let entry = fs.cwd()? / "bin/boxes"
+    env ({BOXES_DATA: data}) { run sh -c r""""$0" jobs kill box 1 >"$1" 2>&1 & """ $entry (dir / "kill") }?
+    time.sleep(400ms)?
+    assert support.succeed(data, ["jobs", "ls", "box"])? == "1  running  sleep 300\n"
+    fs.unlock(starting)?
+    assert support.boxes(data, ["jobs", "wait", "box", number])?.code == 143
+    assert support.succeed(data, ["jobs", "ls", "box"])? == "1  killed 143  sleep 300\n" and (dir / "kill").read_text()? == ""
+  }
+}
+
 test a_job_that_ignores_term_is_killed_after_the_grace_period {
   tempdir dir {
     let tmux = fs.cwd()? / ".tools/bin/tmux"

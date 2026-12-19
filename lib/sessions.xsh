@@ -5,6 +5,7 @@
 ##! with it. The server exits with its last program, so an idle environment costs nothing.
 
 const POLL = 50ms
+const CLOSE_LIMIT_MS = 10000
 const CONNECT_LIMIT = 2s
 # ECONNREFUSED on macOS and on Linux: the socket file outlived its server.
 const REFUSED = [61, 111]
@@ -81,7 +82,9 @@ export proc end_jobs(tmux: Path, sockets: List[Path], grace_ms: Int) -> Result[U
 
 ## Hang up on everything at this socket, as closing a terminal does, and wait for the server to end.
 export proc close(tmux: Path, socket: Path) -> Result[Unit, Error] {
+  let deadline = time.now() + CLOSE_LIMIT_MS
   while alive(socket)? {
+    if time.now() > deadline { return Err(SessionError.Failed(f"tmux did not end at {socket}; end that process, then repeat the command")) }
     let _ = run.capture --text $tmux -S $socket kill-server
     time.sleep(POLL)?
   }

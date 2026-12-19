@@ -46,8 +46,11 @@ export error LifecycleError = Refused
 ## Where environments live. An explicitly configured directory is never created.
 export type DataDirectory = {path: Path, explicit: Bool}
 
+## Whether an environment accepts commands.
+export enum EnvironmentState: Str { Active = "running", Stopped = "stopped" }
+
 ## One environment. `operation` names an unfinished change and is empty otherwise.
-export type Environment = {name: Str, id: Str, isolation: Str, state: Str, template: Str, created: Str, workspace: Str, operation: Str}
+export type Environment = {name: Str, id: Str, isolation: Str, state: EnvironmentState, template: Str, created: Str, workspace: Str, operation: Str}
 
 ## How a job stands. `Lost` means that nothing recorded how it ended, for example because the machine stopped.
 export enum JobState: Str { Running = "running", Exited = "exited", Killed = "killed", Lost = "lost" }
@@ -188,12 +191,16 @@ pure job_socket(data: DataDirectory, id: Str, number: Int) -> Path {
   data.path / f"tmux/{id}-{number}"
 }
 
+# Another command may have recorded a job and be about to start it. It holds the job's lock until it has.
+proc wait_until_started(directory: Path) -> Result[Unit, Error] {
+  fs.unlock(fs.lock(directory / "lock")?)
+}
+
 # End everything Boxes started in an environment. Call it only under an open operation, which keeps new jobs out.
 proc end_processes(data: DataDirectory, tmux: Path, id: Str) -> Result[Unit, Error] {
   let jobs_root = data.path / "environments" / id / "jobs"
   if jobs_root.exists()? {
-    # Another command may be about to start its job.
-    for entry in fs.children(jobs_root)? { fs.unlock(fs.lock(entry.path / "lock")?)? }
+    for entry in fs.children(jobs_root)? { wait_until_started(entry.path)? }
   }
   let session = session_socket(data, id)
   sessions.end_jobs(tmux, [found for found in tmux_files(data, id)? if found != session and !found.name().ends_with(".lock")], GRACE_MS)?
@@ -459,7 +466,7 @@ proc listed(db: SqliteDb, data: DataDirectory) -> Result[List[Environment], Erro
       if is_held(lock_file(data, text_cell(row[7])?))? { f"{kind} in progress" } else { f"{kind} interrupted" }
     }
     found += [Environment(
-      name: text_cell(row[0])?, id:, isolation: text_cell(row[2])?, state: text_cell(row[3])?, template: text_cell(row[4])?,
+      name: text_cell(row[0])?, id:, isolation: text_cell(row[2])?, state: row[3].require(EnvironmentState)?, template: text_cell(row[4])?,
       created: time.format_ms(integer_cell(row[5])?, "%Y-%m-%dT%H:%M:%SZ", utc: true)?,
       workspace: (data.path / "environments" / id / "workspace").display(), operation:,
     )]
@@ -481,7 +488,7 @@ pure ready(found: Environment, stopped_too: Bool) -> Result[Environment, Error] 
   if found.operation != "" {
     return Err(LifecycleError.Refused(f"{found.name} has an unfinished change ({found.operation}); repeat that command first"))
   }
-  if found.state == "stopped" and !stopped_too {
+  if found.state == Stopped and !stopped_too {
     return Err(LifecycleError.Refused(f"{found.name} is stopped; run: boxes start {found.name}"))
   }
   Ok(found)
@@ -589,6 +596,7 @@ export proc kill_job(data: DataDirectory, tmux: Path, name: Str, number: Int) ->
   let found = job(data, tmux, name, number)?
   if found.state != Running { return Err(LifecycleError.Refused(f"job {number} of {name} is not running")) }
   let id = environment(data, name)?.id
+  wait_until_started(job_directory(data, id, number))?
   with db = open_existing(data, name)? { mark_killed(db, id, number)? }?
   sessions.end_jobs(tmux, [job_socket(data, id, number)], GRACE_MS)
 }
