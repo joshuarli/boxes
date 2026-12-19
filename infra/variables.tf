@@ -27,12 +27,6 @@ variable "instance_name" {
   default     = "boxes"
 }
 
-variable "ssh_public_key_file" {
-  description = "Local SSH public key path. make creates it automatically."
-  type        = string
-  default     = "~/.ssh/boxes_gce_ed25519.pub"
-}
-
 variable "public_ipv4" {
   description = "Opt-in PAID public IPv4 address (disabled for Always Free)."
   type        = bool

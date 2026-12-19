@@ -1,0 +1,51 @@
+##! The repository's tasks. Run them with `sh bootstrap/buildlib-tasks tools/tasks.xsh run TASK`.
+
+use task_runner
+
+let root = process.script_path()?.resolve()?.parent().parent()
+
+let catalog = task_runner.Catalog(
+  steps: [
+    task_runner.Step(name: "xsh-check", needs: [], resources: [], effects: [],
+                     action: .Argv([".tools/bin/xsht", "check", "bin/boxes.xsh", "infra/infra.xsh", "lib", "tests", "tools"])),
+    task_runner.Step(name: "xsh-test", needs: ["xsh-check"], resources: [], effects: [.Write],
+                     action: .Argv([".tools/bin/xsht", "test"])),
+    task_runner.Step(name: "tofu-format", needs: [], resources: [], effects: [],
+                     action: .Argv([".tools/bin/tofu", "fmt", "-check", "-diff", "infra"])),
+  ],
+  tasks: [
+    task_runner.Task(name: "check", summary: "type-check and test the XSH code, and check the OpenTofu formatting", targets: ["xsh-test", "tofu-format"]),
+  ],
+)
+
+# A hook cannot set the script's bindings, and its environment writes can fail during `par-map`
+# (https://github.com/laputa-systems/xsh/issues/266), so it records its signal in a file for the
+# deferred `reraise`.
+let interrupted = fs.temp_sibling(fp"{env.get_or("TMPDIR", "/tmp")?}/boxes-tasks")?
+defer task_runner.reraise(interrupted)
+
+on SIGHUP [fs, process, error] {
+  interrupted.write("HUP")
+  exit 129
+}
+
+on SIGINT [fs, process, error] {
+  interrupted.write("INT")
+  exit 130
+}
+
+on SIGQUIT [fs, process, error] {
+  interrupted.write("QUIT")
+  exit 131
+}
+
+on SIGTERM [fs, process, error] {
+  interrupted.write("TERM")
+  exit 143
+}
+
+proc apply(name: Str) {
+  task_runner.execute(catalog, root, name)
+}
+
+exit task_runner.run_cli(catalog, root, args, apply)?

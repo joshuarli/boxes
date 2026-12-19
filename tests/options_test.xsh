@@ -1,0 +1,46 @@
+use options
+
+pure refusal(words: List[Str]) -> Str {
+  match options.parse_request(words) {
+    options.Misuse(message) => message
+    else => "accepted"
+  }
+}
+
+pure asks_for_help(words: List[Str]) -> Bool {
+  match options.parse_request(words) {
+    options.Help => true
+    else => false
+  }
+}
+
+test every_documented_example_parses {
+  for command in options.COMMANDS {
+    let words = command.example.split(" ")
+    assert words[0] == "boxes"
+    assert refusal(words[1..]) == "accepted"
+  }
+}
+
+test the_reference_documents_every_command_and_flag {
+  let text = options.reference()
+  for command in options.COMMANDS {
+    assert f"boxes {command.name}" in text
+    for flag in command.flags + command.environment { assert flag.help in text }
+  }
+  assert "Maintained by Joshua Li: https://github.com/joshuarli/boxes" in text
+}
+
+test help_wins_over_other_arguments {
+  assert asks_for_help([]) and asks_for_help(["-h"]) and asks_for_help(["--help"])
+  match options.parse_request(["doctor", "--bogus", "-h"]) {
+    options.CommandHelp(name) => { assert name == "doctor" }
+    else => { test.fail("doctor -h did not ask for help") }
+  }
+}
+
+test unknown_and_repeated_arguments_are_refused {
+  assert refusal(["frobnicate"]) == "unknown command or option frobnicate"
+  assert refusal(["doctor", "--bogus"]) == "doctor: unexpected argument --bogus"
+  assert refusal(["doctor", "--json", "--json"]) == "doctor: --json is given twice"
+}
