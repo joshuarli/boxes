@@ -2,7 +2,7 @@
 
 Personal remote development environments: one small always-on control host, reached over SSH and Tailscale, with larger builds sent to machines that can do them.
 
-Today `boxes` makes, runs commands in and removes environments on the machine you are using. Detached jobs, copies and remote environments are [planned](docs/roadmap.md).
+Today `boxes` makes, uses and removes environments on the machine you are using, and runs jobs in them that outlive your terminal. Copies and remote environments are [planned](docs/roadmap.md).
 
 ## Set up
 
@@ -25,6 +25,16 @@ bin/boxes rm demo
 ```
 
 An environment is a named workspace. The `native` template, the only one so far, separates nothing: commands run as you, directly on your machine. `rm` refuses when it finds work that is not committed and pushed, or cannot tell, unless you pass `--discard`. It does not count files that Git ignores. An interrupted `new` or `rm` needs no repair: the next `new` or `rm` of that name settles it.
+
+For work that should outlive your terminal, run a job or open a session:
+
+```sh
+bin/boxes exec --detach demo -- make test   # prints the job's number
+bin/boxes jobs logs demo 1 -f               # ends when the job does
+bin/boxes jobs wait demo 1                  # exits with the job's status
+bin/boxes connect demo                      # a tmux session that survives a lost connection
+bin/boxes stop demo                         # ends its jobs and its session, keeps its files
+```
 
 Environments live in `~/.local/share/boxes`. Set `BOXES_DATA` to use another directory.
 

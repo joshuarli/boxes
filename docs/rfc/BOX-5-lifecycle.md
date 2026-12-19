@@ -66,9 +66,10 @@ boxes rm ENV
 - **Reading never starts anything.** `ls`, `inspect`, `usage`, `jobs ls` and `logs` do not start, wake or repair an environment.
 - **`exec` streams and passes the command's exit status through.** Status 125 means that Boxes failed before the command started, 126 that the command could not be run and 127 that it was not found.
 - **`exec` on a stopped environment fails** and names `boxes start`.
-- **`connect`** attaches to the environment's tmux session. Losing the connection leaves the session running.
+- **`stop`** ends jobs and the session, not commands that `exec` runs in the foreground: Boxes keeps no record of those.
+- **`connect`** attaches to the environment's tmux session, with your own tmux configuration. Losing the connection leaves the session running.
 - **`forward`** is an SSH tunnel in the foreground, bound to loopback. It stores nothing.
-- **`rm` refuses** unless every change in the workspace is committed and pushed, or `--discard` is given. Snapshots survive it.
+- **`rm` refuses** unless every change in the workspace is committed and pushed, or `--discard` is given. It also refuses while a job or the session runs. Snapshots survive it.
 
 Over SSH, status 255 can mean a lost connection or a command that returned 255. Use a detached job when the result matters.
 
@@ -78,7 +79,9 @@ Each machine that holds environments has one data directory:
 
 ```text
 state.sqlite                  every record
-environments/ID/  snapshots/ID/  jobs/ID/
+environments/ID/              workspace/, and jobs/NUMBER/ with each job's log and status
+snapshots/ID/
+locks/  tmux/                 a lock per open operation, a socket per running job or session
 ```
 
 The record and the files it describes are on the same disk, so they cannot be separated. A client holds no state: it runs the same `boxes` command on the host over SSH. With several hosts, each is the authority for its own environments, and `ls` asks each one.
@@ -104,19 +107,20 @@ The next command that changes the same environment first settles any open operat
 | --- | --- | --- |
 | `new`, `fork`, `snapshot save` | Undo: delete the new directory | The source is untouched and nothing was visible yet |
 | `rm`, `snapshot rm` | Finish | Deletion had begun, so the copy is incomplete |
-| `start`, `stop`, `suspend` | Ask the backend what is true and record it | The process may have died after the effect |
+| `stop` | Finish | Some jobs may already have ended. Ending the rest is what was asked |
+| `start`, `suspend` | Ask the backend what is true and record it | The process may have died after the effect. The native `start` only changes the record, so it needs no recovery |
 
 The client chooses the operation ID and sends it with the command. If the connection drops before the answer arrives, retrying with the same ID returns the recorded result instead of acting twice.
 
 ## Jobs
 
-A job is a detached tmux session that runs a small POSIX `sh` wrapper. The wrapper sends output to the job's log, waits for the command, and writes its exit status by atomic rename. Boxes adds no supervisor. The wrapper is `sh` because an idle XSH process uses about 16 MiB, which is too much per job on a 1 GiB host.
+A job is a detached tmux session that runs a small POSIX `sh` wrapper. The wrapper sends output to the job's log, waits for the command, and writes its exit status by atomic rename. Boxes adds no supervisor. Each job has a tmux server of its own, so it gets the environment of the command that started it, and a server that fails takes one job with it. Jobs are numbered from 1 in each environment and read no input. The wrapper is `sh` because an idle XSH process uses about 16 MiB, which is too much per job on a 1 GiB host.
 
 | State | Means |
 | --- | --- |
 | `running` | The tmux session exists and no status has been written |
 | `exited` | A status was written |
-| `killed` | `jobs kill` ended it: `TERM`, then `KILL` after 10 seconds |
+| `killed` | `jobs kill`, `stop` or `rm --discard` ended it: `TERM`, then `KILL` after 10 seconds. It has no status if it could not record one |
 | `lost` | The session is gone and no status was written, for example after a reboot |
 
 A lost job is never restarted automatically, because Boxes cannot know whether repeating it is safe.
@@ -140,7 +144,7 @@ A fork is an independent environment with a copy of another's files. Both comman
 ## Delivery
 
 1. **Native files, on this machine:** `new`, `ls`, `inspect`, `exec`, `rm`, operations and recovery. Done.
-2. **Jobs:** `exec --detach`, `jobs`, `stop`, `start`, `connect`.
+2. **Jobs:** `exec --detach`, `jobs`, `stop`, `start`, `connect`. Done.
 3. **Copies:** `snapshot` and `fork`.
 4. **Remote:** the same commands over SSH, with client operation IDs, and `forward`.
 5. **Container and VM backends.**

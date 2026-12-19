@@ -1,17 +1,16 @@
 Prefix: BOX
-Next: 15
+Next: 16
 
 # TODO
 
-### BOX-14 · P1 · Run detached jobs and sessions
+### BOX-15 · P1 · Copy environments
 
 - **Area:** CLI / lifecycle
 - **Where:** lib/engine.xsh; lib/options.xsh; docs/rfc/BOX-5-lifecycle.md
-- **Problem:** A command runs only while its terminal is open. Long work cannot outlive it, and there is no session to return to.
-- **Recommendation:** Deliver step 2 of the RFC on the native backend: exec --detach, jobs, stop, start and connect, with the sh wrapper and the four job states. Test each state, including a job whose session was lost.
+- **Problem:** Trying several approaches from one starting point means making each environment by hand.
+- **Recommendation:** Deliver step 3 of the RFC on the native backend: snapshot save, ls and rm, new --snapshot, and fork with --count. Refuse while a job or session runs or when a file changes during the copy. Test that an interrupted fork of six leaves none.
 - **Fix with:** none
 - **Effort:** L
-- **Blocked by:** BOX-13
 
 ### BOX-1 · P2 · Build the control host's Alpine image
 
@@ -79,15 +78,6 @@ Next: 15
 - **Where:** tools/setup.xsh; ~/repos/laputa-systems/buildlib src/buildlib/xsh
 - **Problem:** tools/setup.xsh fetches locked upstream archives, extracts them into a digest-named cache and links programs atomically. None of that is specific to boxes.
 - **Recommendation:** Find a second consumer, since Buildlib adds an abstraction only when two need it. Then move fetch, extract and link into a Buildlib module and leave only the tool list here.
-- **Fix with:** none
-- **Effort:** M
-
-### BOX-13 · P1 · Get tmux through Buildlib
-
-- **Area:** Toolchain
-- **Where:** tools.lock.json; tools/setup.xsh; docs/rfc/BOX-5-lifecycle.md
-- **Problem:** Detached jobs and connect need tmux on every machine that holds environments. Buildlib has no tmux, so on macOS only a Homebrew copy would work, which the rules forbid. The control host gets it from its image.
-- **Recommendation:** Add an owned static tmux for the three targets, or pin an upstream build in sources.lock.json. Needed for step 2 of the RFC, not step 1.
 - **Fix with:** none
 - **Effort:** M
 
