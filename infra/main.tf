@@ -76,7 +76,7 @@ resource "google_compute_instance" "boxes" {
 
   metadata = {
     "user-data"              = file("${path.module}/cloud-init.yaml")
-    "ssh-keys"               = "ubuntu:${trimspace(file(pathexpand(var.ssh_public_key_file)))}"
+    "ssh-keys"               = "ubuntu:${trimspace(file("${path.module}/boxes.pub"))}"
     "block-project-ssh-keys" = "TRUE"
     "enable-oslogin"         = "FALSE"
   }
@@ -96,5 +96,10 @@ resource "google_compute_instance" "boxes" {
     preemptible         = false
     automatic_restart   = true
     on_host_maintenance = "MIGRATE"
+  }
+
+  # Replacing the instance deletes its boot disk.
+  lifecycle {
+    prevent_destroy = true
   }
 }

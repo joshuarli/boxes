@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "tools": {
+    "ssh": {
+      "assets": {
+        "aarch64-apple-darwin": {
+          "name": "ssh-10.6p1-aarch64-apple-darwin.tar.xz",
+          "sha256": "fc56c02e62cda1a4dee2c8caad1b803c3cd9af8be484d5dc3dae8986fe7e7394",
+          "size": 514144
+        },
+        "aarch64-unknown-linux-musl": {
+          "name": "ssh-10.6p1-aarch64-unknown-linux-musl.tar.xz",
+          "sha256": "c5b2c0276081b6090369d8d439ae4b014520fa9354970aeb1963a9393bc878e5",
+          "size": 689412
+        },
+        "x86_64-unknown-linux-musl": {
+          "name": "ssh-10.6p1-x86_64-unknown-linux-musl.tar.xz",
+          "sha256": "ad09afefb9962a70d133fb16c38eb386fc217b3c981160769ac57f8d82de0b10",
+          "size": 747908
+        }
+      },
+      "product": "ssh",
+      "repository": "laputa-systems/ssh-build",
+      "tag": "release-9aef85023dfbd71a1d8e496f79fa66dbbf893e6a",
+      "version": "10.6p1"
+    }
+  }
+}

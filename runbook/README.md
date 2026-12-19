@@ -1,0 +1,50 @@
+# Runbook
+
+## Sign in to Google Cloud
+
+```sh
+make infra-login
+```
+
+This signs in as `joshua.r.li.98@gmail.com` in `~/.config/gcloud-boxes`, a configuration separate from the default one. Every infrastructure command names that account explicitly. The project, `default-512823`, is set in `infra/variables.tf`. OpenTofu receives a short-lived access token through its environment; no application-default credentials are needed.
+
+## Preview and apply changes
+
+```sh
+make infra-plan
+make infra-apply
+```
+
+`infra-plan` changes nothing in Google Cloud. It saves the plan it shows in `infra/reviewed.tfplan`. `infra-apply` shows that saved plan again, waits for you to type `yes`, and carries out exactly that plan. OpenTofu refuses it if the state has changed since; then plan again. The saved plan can contain private details and stays out of Git. Read it before you agree: a plan that destroys or replaces `google_compute_instance.boxes` would delete the boot disk, and OpenTofu refuses it because of `prevent_destroy`.
+
+## Recover a lost state file
+
+The state file, `infra/terraform.tfstate`, is kept only on the machine that last applied, and stays out of Git. It was first written on 2026-12-19 by importing the running VM. If it is lost, `infra/imports.tf` imports the resources again. With no state, that first plan read:
+
+```text
+Plan: 5 to import, 0 to add, 1 to change, 0 to destroy.
+```
+
+The one change recorded labels. If a recovery plan adds or destroys anything, stop. Otherwise run `make infra-apply`, then check that a second plan reports no changes.
+
+## Reach the VM
+
+The VM accepts the private half of `infra/boxes.pub` as user `ubuntu`, over public IPv6, from a network that has IPv6:
+
+```sh
+ssh -F none -i PRIVATE_KEY ubuntu@2600:1900:4040:16d::
+```
+
+If the private key is lost, put a new public key in `infra/boxes.pub` and apply. Google Cloud delivers it through instance metadata without a restart, provided the VM's guest agent is running.
+
+## Costs
+
+The resources fit Google's Always Free allowance: one `e2-micro` in an eligible US region, 30 GB of standard disk and 1 GB of outbound traffic a month. That is not a billing guarantee. A public IPv4 address, snapshots, extra disks, stored images and further traffic can all cost money. Set a budget alert; it warns but does not cap spending.
+
+## Update a pinned tool
+
+- **Buildlib and its XSH runtime:** copy `bootstrap/buildlib-tasks` from the Buildlib commit and take the lock rows from that commit's release notes. Update the `xsh` and `xsht` entries in `sources.lock.json` to the same XSH revision; a test compares them.
+- **Other upstream tools:** change the version, URL, size and SHA-256 in `sources.lock.json`. Take the digest from the publisher where one is published.
+- **The Google provider:** run `.tools/bin/tofu -chdir=infra providers lock -platform=darwin_arm64 -platform=linux_amd64 -platform=linux_arm64`.
+
+Then run `make setup check`.
