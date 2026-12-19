@@ -11,7 +11,7 @@ use tool_install
 
 error SetupError = Failed
 
-const OWNED = ["ssh"]
+const OWNED = ["git", "ssh"]
 
 # XSH #136 rejects the imported downloader when passed directly as a callback.
 proc fetch_release(url: Str, size: Int, dest: Path) -> Result[Unit, Error] {
