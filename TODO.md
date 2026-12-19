@@ -2,15 +2,6 @@ Prefix: BOX
 Next: 14
 
 # TODO
-### BOX-5 · P1 · Accept the lifecycle design
-
-- **Area:** CLI / lifecycle
-- **Where:** docs/rfc/BOX-5-lifecycle.md
-- **Problem:** The design covers environments, templates, snapshots, jobs, operations, isolation classes and forks. Its recovery table, job wrapper, copy guarantee and data directory rule are proposals the owner has not seen.
-- **Recommendation:** Accept or change those four parts, mark the RFC accepted and start BOX-8.
-- **Fix with:** none
-- **Effort:** S
-- **Blocked by:** owner: accept the proposed parts of the lifecycle RFC
 
 ### BOX-6 · P1 · Admit boxes to the fleet catalog
 
@@ -29,7 +20,6 @@ Next: 14
 - **Recommendation:** Deliver step 1 of the RFC on the native backend, against disposable local directories: new, ls, inspect, exec and rm, with operations and recovery. Meet the acceptance list in the RFC and measure each command against the startup budget.
 - **Fix with:** none
 - **Effort:** L
-- **Blocked by:** BOX-5
 
 ### BOX-1 · P2 · Build the control host's Alpine image
 
@@ -42,16 +32,6 @@ Next: 14
 - **Design:** docs/rfc/BOX-1-alpine-image.md
 - **Blocked by:** BOX-9
 
-### BOX-2 · P2 · Adopt the live VM into OpenTofu state
-
-- **Area:** Infrastructure
-- **Where:** infra/imports.tf; runbook/README.md
-- **Problem:** The state file for the VM created on 2026-10-28 is not on this Mac, m1-max or Threadripper. A read-only plan on 2026-12-19 reported 5 to import, 0 to add, 1 to change and 0 to destroy.
-- **Recommendation:** Follow "Adopt the live VM" in the runbook, then confirm that a second plan reports no changes.
-- **Fix with:** none
-- **Effort:** S
-- **Blocked by:** owner: approve the first infra-apply
-
 ### BOX-3 · P2 · Replace the Ubuntu VM with the Alpine image
 
 - **Area:** Infrastructure
@@ -60,7 +40,7 @@ Next: 14
 - **Recommendation:** Back up the old disk and prove the restore as the RFC describes. Then add the protected data disk, roll to the image, enroll Tailscale, close public SSH, delete cloud-init.yaml and delete the uploaded image.
 - **Fix with:** none
 - **Effort:** M
-- **Blocked by:** BOX-1, BOX-2, owner: approve deleting the Ubuntu disk after seeing the verified backup
+- **Blocked by:** BOX-1, owner: approve deleting the Ubuntu disk after seeing the verified backup, owner: say where the private key for infra/boxes.pub is or approve replacing it
 
 ### BOX-4 · P2 · Bring the host under IaC
 

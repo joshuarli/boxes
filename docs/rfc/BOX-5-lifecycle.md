@@ -1,6 +1,6 @@
 # BOX-5: Environment lifecycle
 
-Status: proposed
+Status: accepted
 
 ## Summary
 
@@ -166,4 +166,4 @@ None block step 1. Two are settled by measurement in the compute research lane: 
 
 ## Decision
 
-The owner chose the five entities, the isolation rule, the command set and SQLite on 2026-12-19. The recovery table, job wrapper, copy guarantee and data directory rule are proposals awaiting acceptance.
+Accepted by the owner on 2026-12-19, including the recovery table, job wrapper, copy guarantee and data directory rule.

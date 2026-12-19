@@ -17,15 +17,15 @@ make infra-apply
 
 `infra-plan` changes nothing in Google Cloud. It saves the plan it shows in `infra/reviewed.tfplan`. `infra-apply` shows that saved plan again, waits for you to type `yes`, and carries out exactly that plan. OpenTofu refuses it if the state has changed since; then plan again. The saved plan can contain private details and stays out of Git. Read it before you agree: a plan that destroys or replaces `google_compute_instance.boxes` would delete the boot disk, and OpenTofu refuses it because of `prevent_destroy`.
 
-## Adopt the live VM
+## Recover a lost state file
 
-The VM created on 2026-10-28 is running, but its OpenTofu state file is missing. With no state, the plan reads:
+The state file, `infra/terraform.tfstate`, is kept only on the machine that last applied, and stays out of Git. It was first written on 2026-12-19 by importing the running VM. If it is lost, `infra/imports.tf` imports the resources again. With no state, that first plan read:
 
 ```text
 Plan: 5 to import, 0 to add, 1 to change, 0 to destroy.
 ```
 
-The one change records labels the VM already has. If the plan adds or destroys anything, stop. Otherwise run `make infra-apply` to carry out that plan and write the state file, `infra/terraform.tfstate`. It stays out of Git. If it is lost again, repeat this step.
+The one change recorded labels. If a recovery plan adds or destroys anything, stop. Otherwise run `make infra-apply`, then check that a second plan reports no changes.
 
 ## Reach the VM
 
