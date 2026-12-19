@@ -86,6 +86,36 @@
       "member": "tofu"
     },
     {
+      "name": "tmux-aarch64-apple-darwin",
+      "version": "3.8a",
+      "url": "https://github.com/tmux/tmux-builds/releases/download/v3.8a/tmux-3.8a-macos-arm64.tar.gz",
+      "size": 727056,
+      "sha256": "548ea629c0439c44d8fdae413af509aa26e1ede9fc579fd9bdd731ef7d918aa9",
+      "target": "aarch64-apple-darwin",
+      "program": "tmux",
+      "member": "tmux"
+    },
+    {
+      "name": "tmux-aarch64-unknown-linux-musl",
+      "version": "3.8a",
+      "url": "https://github.com/tmux/tmux-builds/releases/download/v3.8a/tmux-3.8a-linux-arm64.tar.gz",
+      "size": 1153154,
+      "sha256": "8ded7724c932105d36caa6a3ba841f9dd4f31ae825c4c5e1edce8fd9a30ecca2",
+      "target": "aarch64-unknown-linux-musl",
+      "program": "tmux",
+      "member": "tmux"
+    },
+    {
+      "name": "tmux-x86_64-unknown-linux-musl",
+      "version": "3.8a",
+      "url": "https://github.com/tmux/tmux-builds/releases/download/v3.8a/tmux-3.8a-linux-x86_64.tar.gz",
+      "size": 1156604,
+      "sha256": "246a351ab97115f5ed73b76e34cf483e7fdfbee36ba0b1d2ccac6b3210b59c20",
+      "target": "x86_64-unknown-linux-musl",
+      "program": "tmux",
+      "member": "tmux"
+    },
+    {
       "name": "gcloud-aarch64-apple-darwin",
       "version": "596.0.1",
       "url": "https://dl.google.com/dl/cloudsdk/channels/rapid/downloads/google-cloud-cli-596.0.1-darwin-arm.tar.gz",

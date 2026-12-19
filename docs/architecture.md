@@ -5,7 +5,7 @@
 The control host is a Google Cloud `e2-micro`: 1 GiB of memory, a fraction of a CPU and no nested virtualization. It coordinates and runs small sessions. It does not build.
 
 - **Client to host:** OpenSSH over Tailscale. Boxes uses its pinned `ssh` and ignores the personal `ssh_config`, so behavior does not depend on the machine it runs from.
-- **Sessions:** tmux on the host, so a session outlives its connection.
+- **Sessions and jobs:** tmux on the host, pinned like every other tool, so both outlive the connection. Each has a server of its own that ends with it.
 - **Heavy work:** goes straight from the client to a worker such as Threadripper. The control host never relays bulk data, because free outbound traffic is 1 GB a month.
 - **State:** one SQLite file on each machine that holds environments, through XSH's `sqlite` module. The client keeps none. The [lifecycle design](rfc/BOX-5-lifecycle.md) has the details.
 
@@ -44,4 +44,4 @@ That is why the host runs an [image built elsewhere](rfc/BOX-1-alpine-image.md) 
 | Attaching to a session, p95 | 500 ms or less | |
 | Network daemons owned by boxes | 0 | 0 |
 
-Startup was measured on 2026-12-19 on an Apple silicon Mac that `perf-gate-ready` reported as quiet: 100 runs of `boxes --version` averaged 27 ms, took at most 32 ms and used 16 MiB. The XSH runtime alone takes 9 ms. `boxes doctor --local` averaged 36 ms, and a repeated `make setup` 223 ms. To repeat it, run `hyperfine -N -w 5 -r 100 'bin/boxes --version'`. On the same day and Mac, 40 runs each of `ls`, `inspect` and `exec demo -- true` with one environment averaged 31 to 33 ms; one `ls` took 47 ms and nothing else took more than 41 ms. `new` and `rm` averaged 49 ms each, measured as a pair. After `exec` starts the command, no boxes process remains. The empty cells need the control host or commands that do not exist yet.
+Startup was measured on 2026-12-19 on an Apple silicon Mac that `perf-gate-ready` reported as quiet: 100 runs of `boxes --version` averaged 27 ms, took at most 32 ms and used 16 MiB. The XSH runtime alone takes 9 ms. `boxes doctor --local` averaged 36 ms, and a repeated `make setup` 223 ms. To repeat it, run `hyperfine -N -w 5 -r 100 'bin/boxes --version'`. On the same day and Mac, 40 runs each of `ls`, `inspect` and `exec demo -- true` with one environment averaged 31 to 33 ms; one `ls` took 47 ms and nothing else took more than 41 ms. `new` and `rm` averaged 49 ms each, measured as a pair. After `exec` starts the command, no boxes process remains. `jobs ls` averaged 37 ms, and `exec --detach` 46 ms with a maximum of 51 ms. A running job holds one tmux server and one `sh`, about 4 MiB and 2.5 MiB. The empty cells need the control host or commands that do not exist yet.

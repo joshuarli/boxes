@@ -24,18 +24,27 @@ export type InspectOptions = {name: Str, json: Bool}
 ## The arguments of `exec`.
 export type ExecOptions = {name: Str, argv: List[Str]}
 
+## The arguments of `jobs wait` and `jobs kill`.
+export type JobOptions = {name: Str, job: Int}
+
+## The arguments of `jobs logs`.
+export type LogsOptions = {name: Str, job: Int, follow: Bool}
+
 ## The arguments of `rm`.
 export type RemoveOptions = {name: Str, discard: Bool}
 
 ## What an invocation asks for.
 export enum Request {
   Help, CommandHelp(Str), Version, Misuse(Str),
-  New(NewOptions), List(Bool), Inspect(InspectOptions), Exec(ExecOptions), Remove(RemoveOptions), Doctor(DoctorOptions),
+  New(NewOptions), List(Bool), Inspect(InspectOptions), Exec(ExecOptions), Detach(ExecOptions),
+  JobsList(InspectOptions), JobsLogs(LogsOptions), JobsWait(JobOptions), JobsKill(JobOptions),
+  Connect(Str), Stop(Str), Start(Str), Remove(RemoveOptions), Doctor(DoctorOptions),
 }
 
 type Words = {operands: List[Str], flags: Map[Str], trailing: List[Str]}
 
 const EXISTING = Operand(name: "NAME", help: "an environment that boxes ls lists")
+const JOB = Operand(name: "JOB", help: "a job's number, from boxes jobs ls")
 const DATA = Variable(name: "BOXES_DATA", help: "data directory, which must already hold a .boxes-data file (default: ~/.local/share/boxes, made on first use)")
 
 ## Every command, in help order.
@@ -64,14 +73,63 @@ export const COMMANDS: List[Subcommand] = [
   Subcommand(
     name: "exec", operands: [EXISTING], trailing: true,
     summary: "Run a command in an environment's workspace and exit with its status. 125 means boxes failed first; 126 and 127 mean the command could not be run or found.",
-    flags: [],
+    flags: [Flag(name: "--detach", value: "", required: false, help: "run it as a job that outlives this terminal, without input, and print the job's number")],
     environment: [DATA],
     example: "boxes exec xsh -- git status",
   ),
   Subcommand(
+    name: "jobs ls", operands: [EXISTING], trailing: false,
+    summary: "List an environment's jobs. Changes nothing. A lost job ended without recording how, for example because the machine stopped. Boxes never restarts one.",
+    flags: [Flag(name: "--json", value: "", required: false, help: "print one JSON object: {schema, jobs: [{job, state, status, command, started}]}; state is running, exited, killed or lost; status is null until known")],
+    environment: [DATA],
+    example: "boxes jobs ls xsh",
+  ),
+  Subcommand(
+    name: "jobs logs", operands: [EXISTING, JOB], trailing: false,
+    summary: "Print what a job has written, output and errors together. Changes nothing.",
+    flags: [Flag(name: "-f", value: "", required: false, help: "keep printing until the job ends")],
+    environment: [DATA],
+    example: "boxes jobs logs xsh 1 -f",
+  ),
+  Subcommand(
+    name: "jobs wait", operands: [EXISTING, JOB], trailing: false,
+    summary: "Wait until a job ends and exit with its status. 125 means boxes failed or the job's status was lost.",
+    flags: [],
+    environment: [DATA],
+    example: "boxes jobs wait xsh 1",
+  ),
+  Subcommand(
+    name: "jobs kill", operands: [EXISTING, JOB], trailing: false,
+    summary: "End a job: TERM to its process group, then KILL after 10 seconds.",
+    flags: [],
+    environment: [DATA],
+    example: "boxes jobs kill xsh 1",
+  ),
+  Subcommand(
+    name: "connect", operands: [EXISTING], trailing: false,
+    summary: "Attach to an environment's tmux session, starting it if needed. It keeps running when you detach or lose the connection. Your own tmux configuration applies.",
+    flags: [],
+    environment: [DATA],
+    example: "boxes connect xsh",
+  ),
+  Subcommand(
+    name: "stop", operands: [EXISTING], trailing: false,
+    summary: "End an environment's jobs and session and refuse new commands until boxes start. Keeps its files. Commands run by exec without --detach are not ended.",
+    flags: [],
+    environment: [DATA],
+    example: "boxes stop xsh",
+  ),
+  Subcommand(
+    name: "start", operands: [EXISTING], trailing: false,
+    summary: "Let a stopped environment run commands again. Restarts no job.",
+    flags: [],
+    environment: [DATA],
+    example: "boxes start xsh",
+  ),
+  Subcommand(
     name: "rm", operands: [EXISTING], trailing: false,
-    summary: "Remove an environment and its files. Refuses unless everything in it is committed and pushed. Files that Git ignores are not checked, and commands still running in it are not stopped.",
-    flags: [Flag(name: "--discard", value: "", required: false, help: "remove it even if that loses work")],
+    summary: "Remove an environment and its files. Refuses unless everything in it is committed and pushed. Files that Git ignores are not checked. Refuses while a job or its session is running. Commands run by exec without --detach are not noticed.",
+    flags: [Flag(name: "--discard", value: "", required: false, help: "remove it even if that loses work, and end its jobs and session")],
     environment: [DATA],
     example: "boxes rm xsh",
   ),
@@ -134,11 +192,11 @@ export pure reference() -> Str {
   lines.join("\n")
 }
 
-## Help for one declared command.
+## Help for one declared command, or for every command in a group such as `jobs`.
 export pure command_help(name: Str) -> Str {
   var lines = ["usage:"]
   for command in COMMANDS {
-    if command.name == name { lines += command_lines(command) }
+    if command.name == name or command.name.starts_with(f"{name} ") { lines += command_lines(command) }
   }
   lines += ["      " + padded("-h, --help", 20) + " print this help", "", "See 'boxes -h' for every command."]
   lines.join("\n")
@@ -191,13 +249,34 @@ pure sort_words(command: Subcommand, words: List[Str]) -> Result[Words, Str] {
   Ok(Words(operands:, flags:, trailing:))
 }
 
+pure job_request(command: Subcommand, words: Words) -> Request {
+  let name = words.operands[0]
+  match words.operands[1].parse_int() {
+    Ok(job) if job > 0 => match command.name {
+      "jobs logs" => JobsLogs(LogsOptions(name:, job:, follow: "-f" in words.flags))
+      "jobs wait" => JobsWait(JobOptions(name:, job:))
+      "jobs kill" => JobsKill(JobOptions(name:, job:))
+      else => misuse(command, "is declared but not implemented")
+    }
+    else => misuse(command, f"JOB must be a number, not {words.operands[1]}")
+  }
+}
+
 pure request(command: Subcommand, words: Words) -> Request {
   let json = "--json" in words.flags
   match command.name {
     "new" => New(NewOptions(name: words.operands[0], template: words.flags.get("--template") ?? ""))
     "ls" => List(json)
     "inspect" => Inspect(InspectOptions(name: words.operands[0], json:))
-    "exec" => Exec(ExecOptions(name: words.operands[0], argv: words.trailing))
+    "exec" => {
+      let selected = ExecOptions(name: words.operands[0], argv: words.trailing)
+      if "--detach" in words.flags { Detach(selected) } else { Exec(selected) }
+    }
+    "jobs ls" => JobsList(InspectOptions(name: words.operands[0], json:))
+    "jobs logs" | "jobs wait" | "jobs kill" => job_request(command, words)
+    "connect" => Connect(words.operands[0])
+    "stop" => Stop(words.operands[0])
+    "start" => Start(words.operands[0])
     "rm" => Remove(RemoveOptions(name: words.operands[0], discard: "--discard" in words.flags))
     "doctor" => Doctor(DoctorOptions(json:, local: "--local" in words.flags))
     else => misuse(command, "is declared but not implemented")
@@ -209,16 +288,20 @@ export pure parse_request(words: List[Str]) -> Request {
   if words.is_empty() or words in [["-h"], ["--help"]] { return Help }
   if words == ["--version"] { return Version }
   for command in COMMANDS {
-    if command.name == words[0] {
-      for word in words[1..] {
-        if word == "--" { break }
-        if word in ["-h", "--help"] { return CommandHelp(command.name) }
-      }
-      return match sort_words(command, words[1..]) {
-        Ok(sorted) => request(command, sorted)
-        Err(problem) => misuse(command, problem)
-      }
+    let spelled = command.name.split(" ")
+    if words.len() < spelled.len() or words[..spelled.len()] != spelled { continue }
+    let rest = words[spelled.len()..]
+    for word in rest {
+      if word == "--" { break }
+      if word in ["-h", "--help"] { return CommandHelp(command.name) }
+    }
+    return match sort_words(command, rest) {
+      Ok(sorted) => request(command, sorted)
+      Err(problem) => misuse(command, problem)
     }
   }
-  Misuse(f"unknown command or option {words[0]}")
+  let group = [command.name for command in COMMANDS if command.name.starts_with(f"{words[0]} ")]
+  if group.is_empty() { return Misuse(f"unknown command or option {words[0]}") }
+  if words.len() > 1 and words[1] in ["-h", "--help"] { return CommandHelp(words[0]) }
+  Misuse(f"{words[0]} must be one of: {group.join(", ")}")
 }

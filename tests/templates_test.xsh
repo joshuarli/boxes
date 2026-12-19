@@ -1,6 +1,8 @@
 use engine
 use templates
 
+const PROGRAMS = engine.Programs(git: p".tools/bin/git", tmux: p".tools/bin/tmux")
+
 proc nothing(step: Str) -> Result[Unit, Error] {
   Ok()
 }
@@ -18,7 +20,7 @@ test isolation_is_never_weakened {
     for isolation in ["container", "vm"] {
       (dir / "strict.toml").write(f"isolation = \"{isolation}\"\n")?
       let strict = templates.load(dir, "strict")?
-      let message = refusal(engine.create(data, "box", strict, nothing))?
+      let message = refusal(engine.create(data, "box", strict, PROGRAMS, nothing))?
       assert f"requires {isolation} isolation" in message
     }
     assert !data.path.exists()?
@@ -32,7 +34,7 @@ test the_default_data_directory_is_made_on_first_use {
     # As if the first use was killed before it finished.
     data.path.mkdir(parents: true)?
     assert engine.environments(data)?.is_empty()
-    engine.create(data, "box", templates.load(dir, "open")?, nothing)?
+    engine.create(data, "box", templates.load(dir, "open")?, PROGRAMS, nothing)?
     assert engine.environments(data)?.len() == 1
   }
 }
