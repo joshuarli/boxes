@@ -21,7 +21,7 @@ The image must be built away from the host. The `usr` provisioner downloads from
 | Step | Owner |
 | --- | --- |
 | Start, watch and stop the build's virtual machine | Buildlib's `vm.xsh` module, in progress in the [fleet virtualization campaign](https://github.com/laputa-systems/stuff/blob/main/docs/vm-foundation.md) |
-| Install Alpine and provision a server disk | A `usr` command, extracted from `host/alpine/tests/vm.sh` |
+| Install Alpine and provision a server disk | A `usr` command, extracted from its [Alpine VM test](https://github.com/joshuarli/usr/blob/main/host/alpine/tests/vm.sh) |
 | Choose the host's packages and services | A minimal `control-plane` profile in `usr` |
 | Adapt, seal, export, test and roll | `image/` in this repository |
 

@@ -14,7 +14,9 @@ let catalog = task_runner.Catalog(
                      action: .Argv([".tools/bin/tofu", "fmt", "-check", "-diff", "infra"])),
   ],
   tasks: [
-    task_runner.Task(name: "check", summary: "type-check and test the XSH code, and check the OpenTofu formatting", targets: ["xsh-test", "tofu-format"]),
+    task_runner.Task(name: "check", summary: "everything lint and test do", targets: ["xsh-test", "tofu-format"]),
+    task_runner.Task(name: "lint", summary: "type-check the XSH code and check the OpenTofu formatting", targets: ["xsh-check", "tofu-format"]),
+    task_runner.Task(name: "test", summary: "type-check and test the XSH code", targets: ["xsh-test"]),
   ],
 )
 

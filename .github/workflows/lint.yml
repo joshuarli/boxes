@@ -1,4 +1,4 @@
-name: check
+name: lint
 
 on:
   push:
@@ -13,8 +13,12 @@ concurrency:
   group: "${{ github.workflow }}-${{ github.head_ref || github.run_id }}"
   cancel-in-progress: true
 
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
 jobs:
-  check:
+  lint:
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
@@ -24,4 +28,4 @@ jobs:
         with:
           persist-credentials: false
       - run: make setup
-      - run: make check
+      - run: make lint

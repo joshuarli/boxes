@@ -12,6 +12,15 @@ Next: 14
 - **Effort:** S
 - **Blocked by:** owner: accept the proposed parts of the lifecycle RFC
 
+### BOX-6 · P1 · Admit boxes to the fleet catalog
+
+- **Area:** Fleet compliance
+- **Where:** ~/repos/laputa-systems/stuff fleet/catalog.toml, fleet/policy/buildlib.toml
+- **Problem:** Boxes is not in the fleet catalog, so no fleet policy checks it. Hosted CI jobs do not start, because GitHub has a billing block on private repositories.
+- **Recommendation:** Merge the stuff pull request that adds it at tier 2, run repomod topics apply for the tool and xsh topics, and keep repomod lint clean.
+- **Fix with:** none
+- **Effort:** S
+
 ### BOX-8 · P1 · Build the local lifecycle engine
 
 - **Area:** CLI / lifecycle
@@ -21,35 +30,6 @@ Next: 14
 - **Fix with:** none
 - **Effort:** L
 - **Blocked by:** BOX-5
-
-### BOX-6 · P1 · Admit boxes to the fleet catalog
-
-- **Area:** Fleet compliance
-- **Where:** ~/repos/laputa-systems/stuff fleet/catalog.toml, fleet/policy/buildlib.toml
-- **Problem:** Boxes is not in the fleet catalog, so no fleet policy checks it. CI runs make setup and make check since .github/workflows/check.yml was added.
-- **Recommendation:** Merge the stuff pull request that adds it at tier 2, then fix what the first repomod audit reports.
-- **Fix with:** none
-- **Effort:** S
-
-### BOX-2 · P2 · Adopt the live VM into OpenTofu state
-
-- **Area:** Infrastructure
-- **Where:** infra/imports.tf; runbook/README.md
-- **Problem:** The state file for the VM created on 2026-10-28 is not on this Mac, m1-max or Threadripper. A read-only plan on 2026-12-19 reported 5 to import, 0 to add, 1 to change and 0 to destroy.
-- **Recommendation:** Follow "Adopt the live VM" in the runbook, then confirm that a second plan reports no changes.
-- **Fix with:** none
-- **Effort:** S
-- **Blocked by:** owner: approve the first infra-apply
-
-### BOX-9 · P2 · Extract the server disk builder and control-plane profile into usr
-
-- **Area:** Infrastructure / image
-- **Where:** ~/usr host/alpine/tests/vm.sh, host/alpine; stuff docs/vm-foundation.md
-- **Problem:** The code that installs and provisions an Alpine disk exists only inside the usr VM test, and the smallest usr profile includes a full clang toolchain and a container engine.
-- **Recommendation:** In usr, after its VM test moves to Buildlib vm.xsh, add a command that builds a provisioned server disk from a package lock, and a minimal control-plane profile. Coordinate with the fleet virtualization campaign, which is changing the same files.
-- **Fix with:** none
-- **Effort:** L
-- **Blocked by:** external: usr adopts vm.xsh in the fleet virtualization campaign
 
 ### BOX-1 · P2 · Build the control host's Alpine image
 
@@ -61,6 +41,16 @@ Next: 14
 - **Effort:** L
 - **Design:** docs/rfc/BOX-1-alpine-image.md
 - **Blocked by:** BOX-9
+
+### BOX-2 · P2 · Adopt the live VM into OpenTofu state
+
+- **Area:** Infrastructure
+- **Where:** infra/imports.tf; runbook/README.md
+- **Problem:** The state file for the VM created on 2026-10-28 is not on this Mac, m1-max or Threadripper. A read-only plan on 2026-12-19 reported 5 to import, 0 to add, 1 to change and 0 to destroy.
+- **Recommendation:** Follow "Adopt the live VM" in the runbook, then confirm that a second plan reports no changes.
+- **Fix with:** none
+- **Effort:** S
+- **Blocked by:** owner: approve the first infra-apply
 
 ### BOX-3 · P2 · Replace the Ubuntu VM with the Alpine image
 
@@ -81,6 +71,16 @@ Next: 14
 - **Fix with:** none
 - **Effort:** M
 - **Blocked by:** BOX-3
+
+### BOX-9 · P2 · Extract the server disk builder and control-plane profile into usr
+
+- **Area:** Infrastructure / image
+- **Where:** ~/usr host/alpine/tests/vm.sh, host/alpine; stuff docs/vm-foundation.md
+- **Problem:** The code that installs and provisions an Alpine disk exists only inside the usr VM test, and the smallest usr profile includes a full clang toolchain and a container engine.
+- **Recommendation:** In usr, after its VM test moves to Buildlib vm.xsh, add a command that builds a provisioned server disk from a package lock, and a minimal control-plane profile. Coordinate with the fleet virtualization campaign, which is changing the same files.
+- **Fix with:** none
+- **Effort:** L
+- **Blocked by:** external: usr adopts vm.xsh in the fleet virtualization campaign
 
 ### BOX-12 · P2 · Measure copy-on-write storage and VM forks
 

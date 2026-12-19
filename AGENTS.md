@@ -1,6 +1,6 @@
 # boxes
 
-Read the [charter](docs/charter.md) before design decisions and the [roadmap](docs/roadmap.md) before starting work. Open work is in [TODO.md](TODO.md).
+Read the [charter](docs/charter.md) before design decisions and the [roadmap](docs/roadmap.md) before starting work. Open work is in [TODO.md](TODO.md). Also see the [architecture](docs/architecture.md), [development guide](docs/development.md), [image design](docs/rfc/BOX-1-alpine-image.md) and [lifecycle design](docs/rfc/BOX-5-lifecycle.md).
 
 ## Layout
 
