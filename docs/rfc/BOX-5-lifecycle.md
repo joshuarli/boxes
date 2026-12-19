@@ -64,7 +64,7 @@ boxes rm ENV
 ```
 
 - **Reading never starts anything.** `ls`, `inspect`, `usage`, `jobs ls` and `logs` do not start, wake or repair an environment.
-- **`exec` streams and passes the command's exit status through.** Status 125 means that Boxes failed before the command started.
+- **`exec` streams and passes the command's exit status through.** Status 125 means that Boxes failed before the command started, 126 that the command could not be run and 127 that it was not found.
 - **`exec` on a stopped environment fails** and names `boxes start`.
 - **`connect`** attaches to the environment's tmux session. Losing the connection leaves the session running.
 - **`forward`** is an SSH tunnel in the foreground, bound to loopback. It stores nothing.
@@ -139,13 +139,13 @@ A fork is an independent environment with a copy of another's files. Both comman
 
 ## Delivery
 
-1. **Native files, on this machine:** `new`, `ls`, `inspect`, `exec`, `rm`, operations and recovery.
+1. **Native files, on this machine:** `new`, `ls`, `inspect`, `exec`, `rm`, operations and recovery. Done.
 2. **Jobs:** `exec --detach`, `jobs`, `stop`, `start`, `connect`.
 3. **Copies:** `snapshot` and `fork`.
 4. **Remote:** the same commands over SSH, with client operation IDs, and `forward`.
 5. **Container and VM backends.**
 
-Steps 1 to 3 need no Google Cloud resource. Step 1 is accepted when tests show that:
+Steps 1 to 3 need no Google Cloud resource. Step 1 was accepted on these tests:
 
 - killing the command after every step of `new` and `rm` leaves a state that the next command settles;
 - two simultaneous `new` commands with one name produce one environment;

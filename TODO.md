@@ -1,25 +1,17 @@
 Prefix: BOX
-Next: 14
+Next: 15
 
 # TODO
 
-### BOX-6 · P1 · Admit boxes to the fleet catalog
-
-- **Area:** Fleet compliance
-- **Where:** ~/repos/laputa-systems/stuff fleet/catalog.toml, fleet/policy/buildlib.toml
-- **Problem:** Boxes is not in the fleet catalog, so no fleet policy checks it. Hosted CI jobs do not start, because GitHub has a billing block on private repositories.
-- **Recommendation:** Merge the stuff pull request that adds it at tier 2, run repomod topics apply for the tool and xsh topics, and keep repomod lint clean.
-- **Fix with:** none
-- **Effort:** S
-
-### BOX-8 · P1 · Build the local lifecycle engine
+### BOX-14 · P1 · Run detached jobs and sessions
 
 - **Area:** CLI / lifecycle
-- **Where:** lib/options.xsh; docs/rfc/BOX-5-lifecycle.md; templates/ (new)
-- **Problem:** No command creates, lists, runs in or removes an environment.
-- **Recommendation:** Deliver step 1 of the RFC on the native backend, against disposable local directories: new, ls, inspect, exec and rm, with operations and recovery. Meet the acceptance list in the RFC and measure each command against the startup budget.
+- **Where:** lib/engine.xsh; lib/options.xsh; docs/rfc/BOX-5-lifecycle.md
+- **Problem:** A command runs only while its terminal is open. Long work cannot outlive it, and there is no session to return to.
+- **Recommendation:** Deliver step 2 of the RFC on the native backend: exec --detach, jobs, stop, start and connect, with the sh wrapper and the four job states. Test each state, including a job whose session was lost.
 - **Fix with:** none
 - **Effort:** L
+- **Blocked by:** BOX-13
 
 ### BOX-1 · P2 · Build the control host's Alpine image
 
@@ -90,7 +82,7 @@ Next: 14
 - **Fix with:** none
 - **Effort:** M
 
-### BOX-13 · P3 · Get tmux through Buildlib
+### BOX-13 · P1 · Get tmux through Buildlib
 
 - **Area:** Toolchain
 - **Where:** tools.lock.json; tools/setup.xsh; docs/rfc/BOX-5-lifecycle.md

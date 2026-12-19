@@ -39,9 +39,9 @@ That is why the host runs an [image built elsewhere](rfc/BOX-1-alpine-image.md) 
 | Idle memory used by boxes on the host | 20 MiB or less | |
 | Idle CPU used by boxes on the host | 0.1% or less | |
 | Idle outbound traffic | 100 MB a month or less | |
-| Local command startup, p95 | 50 ms or less | under 32 ms |
+| Local command startup, p95 | 50 ms or less | 41 ms or less |
 | Status from a reachable host, p95 | 300 ms or less | |
 | Attaching to a session, p95 | 500 ms or less | |
 | Network daemons owned by boxes | 0 | 0 |
 
-Startup was measured on 2026-12-19 on an Apple silicon Mac that `perf-gate-ready` reported as quiet: 100 runs of `boxes --version` averaged 27 ms, took at most 32 ms and used 16 MiB. The XSH runtime alone takes 9 ms. `boxes doctor --local` averaged 36 ms, and a repeated `make setup` 223 ms. To repeat it, run `hyperfine -N -w 5 -r 100 'bin/boxes --version'`. The empty cells need the control host or commands that do not exist yet.
+Startup was measured on 2026-12-19 on an Apple silicon Mac that `perf-gate-ready` reported as quiet: 100 runs of `boxes --version` averaged 27 ms, took at most 32 ms and used 16 MiB. The XSH runtime alone takes 9 ms. `boxes doctor --local` averaged 36 ms, and a repeated `make setup` 223 ms. To repeat it, run `hyperfine -N -w 5 -r 100 'bin/boxes --version'`. On the same day and Mac, 40 runs each of `ls`, `inspect` and `exec demo -- true` with one environment averaged 31 to 33 ms; one `ls` took 47 ms and nothing else took more than 41 ms. `new` and `rm` averaged 49 ms each, measured as a pair. After `exec` starts the command, no boxes process remains. The empty cells need the control host or commands that do not exist yet.

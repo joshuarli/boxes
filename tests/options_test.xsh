@@ -26,7 +26,9 @@ test the_reference_documents_every_command_and_flag {
   let text = options.reference()
   for command in options.COMMANDS {
     assert f"boxes {command.name}" in text
-    for flag in command.flags + command.environment { assert flag.help in text }
+    for operand in command.operands { assert operand.help in text }
+    for flag in command.flags { assert flag.help in text }
+    for variable in command.environment { assert variable.help in text }
   }
   assert "Maintained by Joshua Li: https://github.com/joshuarli/boxes" in text
 }
@@ -39,8 +41,23 @@ test help_wins_over_other_arguments {
   }
 }
 
+test values_and_the_end_of_options_follow_the_usual_forms {
+  match options.parse_request(["new", "--template=native", "--", "box"]) {
+    options.New(selected) => { assert selected == options.NewOptions(name: "box", template: "native") }
+    else => { test.fail("new was not accepted") }
+  }
+  assert refusal(["rm", "box", "--discard=yes"]) == "rm: --discard takes no value"
+  assert refusal(["rm", "--", "--discard", "box"]) == "rm: unexpected argument box"
+}
+
 test unknown_and_repeated_arguments_are_refused {
   assert refusal(["frobnicate"]) == "unknown command or option frobnicate"
   assert refusal(["doctor", "--bogus"]) == "doctor: unexpected argument --bogus"
   assert refusal(["doctor", "--json", "--json"]) == "doctor: --json is given twice"
+  assert refusal(["new", "box"]) == "new: missing --template TEMPLATE"
+  assert refusal(["new", "box", "--template"]) == "new: --template needs TEMPLATE"
+  assert refusal(["rm"]) == "rm: missing NAME"
+  assert refusal(["inspect", "a", "b"]) == "inspect: unexpected argument b"
+  assert refusal(["exec", "box", "true"]) == "exec: unexpected argument true"
+  assert refusal(["exec", "box", "--"]) == "exec: missing -- COMMAND"
 }
