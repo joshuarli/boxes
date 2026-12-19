@@ -29,13 +29,13 @@ The one change recorded labels. If a recovery plan adds or destroys anything, st
 
 ## Reach the VM
 
-The VM accepts the private half of `infra/boxes.pub` as user `ubuntu`, over public IPv6, from a network that has IPv6:
+The VM accepts the private half of `infra/boxes.pub` as user `ubuntu`, over public IPv6, from a network that has IPv6. That key is `~/.ssh/boxes`, made on 2026-12-19 on Joshua's Mac to replace one whose private half was lost. It has no passphrase and no other copy.
 
 ```sh
-ssh -F none -i PRIVATE_KEY ubuntu@2600:1900:4040:16d::
+ssh -F none -i ~/.ssh/boxes ubuntu@2600:1900:4040:16d::
 ```
 
-If the private key is lost, put a new public key in `infra/boxes.pub` and apply. Google Cloud delivers it through instance metadata without a restart, provided the VM's guest agent is running.
+The VM accepts a changed key only after `make infra-apply`. If the private key is lost, put a new public key in `infra/boxes.pub` and apply. Google Cloud delivers it through instance metadata without a restart, provided the VM's guest agent is running.
 
 ## Costs
 

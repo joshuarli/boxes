@@ -31,8 +31,7 @@ Next: 16
 - **Recommendation:** Back up the old disk and prove the restore as the RFC describes. Then add the protected data disk, roll to the image, enroll Tailscale, close public SSH, delete cloud-init.yaml and delete the uploaded image.
 - **Fix with:** none
 - **Effort:** M
-- **Blocked by:** BOX-1, owner: approve deleting the Ubuntu disk after seeing the verified backup, owner: say where the private key for infra/boxes.pub is or approve replacing it
-
+- **Blocked by:** BOX-1, owner: approve deleting the Ubuntu disk after seeing the verified backup
 ### BOX-4 · P2 · Bring the host under IaC
 
 - **Area:** Infrastructure / ownership
