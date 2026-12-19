@@ -35,7 +35,24 @@ export type Environment = {name: Str, id: Str, isolation: Str, state: Str, templ
 ## Called after each step of a change, so a test can stop the process there.
 export type AfterStep = proc(step: Str) -> Result[Unit, Error]
 
-type Operation = {id: Str, kind: Str, environment_id: Str}
+enum Kind: Str { New = "new", Remove = "rm" }
+enum Outcome: Str { Done = "done", Undone = "undone" }
+
+type Operation = {id: Str, kind: Kind, environment_id: Str}
+
+pure kind_name(kind: Kind) -> Str {
+  match kind {
+    New => "new"
+    Remove => "rm"
+  }
+}
+
+pure outcome_name(outcome: Outcome) -> Str {
+  match outcome {
+    Done => "done"
+    Undone => "undone"
+  }
+}
 
 pure text_cell(cell: Any) -> Result[Str, Error] {
   match cell {
@@ -93,12 +110,12 @@ proc prepare(data: DataDirectory) [fs, error] -> Result[Unit, Error] {
 proc open_operation(db: SqliteDb, name: Str) [fs, error] -> Result[Operation?, Error] {
   let rows = db.query("SELECT id, kind, environment_id FROM operations WHERE name = ? AND result IS NULL", [name])?.rows
   if rows.is_empty() { return Ok(null) }
-  Ok(Operation(id: text_cell(rows[0][0])?, kind: text_cell(rows[0][1])?, environment_id: text_cell(rows[0][2])?))
+  Ok(Operation(id: text_cell(rows[0][0])?, kind: rows[0][1].require(Kind)?, environment_id: text_cell(rows[0][2])?))
 }
 
-proc finish(db: SqliteDb, operation: Operation, result: Str) [fs, time, error] -> Result[Unit, Error] {
+proc finish(db: SqliteDb, operation: Operation, outcome: Outcome) [fs, time, error] -> Result[Unit, Error] {
   let now = time.now()
-  let _ = db.execute("UPDATE operations SET result = ?, finished_ms = ? WHERE id = ?", [result, now, operation.id])?
+  let _ = db.execute("UPDATE operations SET result = ?, finished_ms = ? WHERE id = ?", [outcome_name(outcome), now, operation.id])?
   let _ = db.execute("DELETE FROM operations WHERE finished_ms < ?", [now - KEEP_OPERATIONS_MS])?
   Ok()
 }
@@ -118,7 +135,7 @@ proc delete_files(data: DataDirectory, id: Str) [fs, process, error] -> Result[U
 proc finish_removal(db: SqliteDb, operation: Operation) [fs, time, error] -> Result[Unit, Error] {
   db.begin(mode: .Immediate)
   let _ = db.execute("DELETE FROM environments WHERE id = ?", [operation.environment_id])?
-  finish(db, operation, "done")?
+  finish(db, operation, Done)?
   db.commit()
   Ok()
 }
@@ -137,7 +154,7 @@ proc is_held(lock: Path) [fs, error] -> Result[Bool, Error] {
 }
 
 # Finish or undo what a dead process left for this name. Returns the kind of operation settled.
-proc settle(db: SqliteDb, data: DataDirectory, name: Str) [fs, process, time, error] -> Result[Str?, Error] {
+proc settle(db: SqliteDb, data: DataDirectory, name: Str) [fs, process, time, error] -> Result[Kind?, Error] {
   let found = open_operation(db, name)?
   if found == null { return Ok(null) }
   let lock = lock_file(data, found.id)
@@ -149,10 +166,10 @@ proc settle(db: SqliteDb, data: DataDirectory, name: Str) [fs, process, time, er
       let current = open_operation(db, name)?
       if current == null or current.id != found.id { return Ok(null) }
       delete_files(data, found.environment_id)?
-      if found.kind == "rm" {
+      if found.kind == Remove {
         finish_removal(db, found)?
       } else {
-        finish(db, found, "undone")?
+        finish(db, found, Undone)?
       }
       Ok(found.kind)
     }
@@ -162,13 +179,23 @@ proc settle(db: SqliteDb, data: DataDirectory, name: Str) [fs, process, time, er
 proc record(db: SqliteDb, operation: Operation, name: Str) [fs, time, error] -> Result[Unit, Error] {
   let added = db.execute(
     "INSERT INTO operations (id, kind, name, environment_id, started_ms) VALUES (?, ?, ?, ?, ?)",
-    [operation.id, operation.kind, name, operation.environment_id, time.now()],
+    [operation.id, kind_name(operation.kind), name, operation.environment_id, time.now()],
   )
   match added {
     Ok(_) => Ok()
     Err(.Constraint {..}) => Err(LifecycleError.Refused(f"another command is changing {name}; try again when it ends"))
     Err(failure) => Err(failure)
   }
+}
+
+# A process killed between recording its result and deleting its lock leaves the empty file. Locks for new
+# operations are made only inside an immediate transaction, so one without an open operation is such a file.
+proc delete_stale_locks(db: SqliteDb, data: DataDirectory) [fs, error] -> Result[Unit, Error] {
+  let open = [text_cell(row[0])? for row in db.query("SELECT id FROM operations WHERE result IS NULL")?.rows]
+  for entry in fs.children(data.path / "locks")? {
+    if entry.path.name() not in open { entry.path.remove(missing_ok: true)? }
+  }
+  Ok()
 }
 
 proc environment_id(db: SqliteDb, name: Str) [fs, error] -> Result[Str?, Error] {
@@ -188,11 +215,12 @@ export proc create(data: DataDirectory, name: Str, chosen: templates.Template, a
   prepare(data)?
   with db = sqlite.open(data.path / DATABASE)? {
     let _ = settle(db, data, name)?
-    let operation = Operation(id: new_id()?, kind: "new", environment_id: new_id()?)
+    let operation = Operation(id: new_id()?, kind: New, environment_id: new_id()?)
     let lock = lock_file(data, operation.id)
+    db.begin(mode: .Immediate)
+    delete_stale_locks(db, data)?
     let held = fs.lock(lock)?
     defer lock.remove()
-    db.begin(mode: .Immediate)
     if environment_id(db, name)? != null {
       return Err(LifecycleError.Refused(f"{name} already exists"))
     }
@@ -206,7 +234,7 @@ export proc create(data: DataDirectory, name: Str, chosen: templates.Template, a
       "INSERT INTO environments (id, name, isolation, state, template, template_body, created_ms) VALUES (?, ?, ?, 'running', ?, ?, ?)",
       [operation.environment_id, name, templates.isolation_name(chosen.isolation), chosen.name, chosen.body, time.now()],
     )?
-    finish(db, operation, "done")?
+    finish(db, operation, Done)?
     after("uncommitted")?
     db.commit()
     after("committed")?
@@ -225,7 +253,7 @@ export proc remove(data: DataDirectory, name: Str, discard: Bool, git: Path, aft
     let settled = settle(db, data, name)?
     let id = environment_id(db, name)?
     if id == null {
-      if settled == "rm" { return Ok() }
+      if settled == Remove { return Ok() }
       return Err(LifecycleError.Refused(f"there is no environment {name}"))
     }
     if !discard {
@@ -234,11 +262,12 @@ export proc remove(data: DataDirectory, name: Str, discard: Bool, git: Path, aft
         return Err(LifecycleError.Refused(f"{name} was not removed: {reason}. Save the work, or pass --discard to lose it"))
       }
     }
-    let operation = Operation(id: new_id()?, kind: "rm", environment_id: id)
+    let operation = Operation(id: new_id()?, kind: Remove, environment_id: id)
     let lock = lock_file(data, operation.id)
+    db.begin(mode: .Immediate)
+    delete_stale_locks(db, data)?
     let held = fs.lock(lock)?
     defer lock.remove()
-    db.begin(mode: .Immediate)
     if environment_id(db, name)? != id {
       return Err(LifecycleError.Refused(f"another command removed {name}"))
     }

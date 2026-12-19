@@ -24,7 +24,7 @@ export proc unsaved(git: Path, workspace: Path) [fs, process, env, error] -> Res
     return Ok("it has submodules, which are not checked")
   }
   let has_commit = git_output(git, workspace, ["rev-list", "--all", "--max-count=1"])? != ""
-  if has_commit and git_output(git, workspace, ["log", "--format=%h", "--max-count=1", "HEAD", "--branches", "--tags", "--not", "--remotes"])? != "" {
+  if has_commit and git_output(git, workspace, ["log", "--format=%h", "--max-count=1", "HEAD", "--all", "--not", "--remotes"])? != "" {
     return Ok("it has commits that are not pushed")
   }
   Ok(null)

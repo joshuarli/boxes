@@ -26,6 +26,7 @@ test the_reference_documents_every_command_and_flag {
   let text = options.reference()
   for command in options.COMMANDS {
     assert f"boxes {command.name}" in text
+    for operand in command.operands { assert operand.help in text }
     for flag in command.flags { assert flag.help in text }
     for variable in command.environment { assert variable.help in text }
   }
@@ -38,6 +39,15 @@ test help_wins_over_other_arguments {
     options.CommandHelp(name) => { assert name == "doctor" }
     else => { test.fail("doctor -h did not ask for help") }
   }
+}
+
+test values_and_the_end_of_options_follow_the_usual_forms {
+  match options.parse_request(["new", "--template=native", "--", "box"]) {
+    options.New(selected) => { assert selected == options.NewOptions(name: "box", template: "native") }
+    else => { test.fail("new was not accepted") }
+  }
+  assert refusal(["rm", "box", "--discard=yes"]) == "rm: --discard takes no value"
+  assert refusal(["rm", "--", "--discard", "box"]) == "rm: unexpected argument box"
 }
 
 test unknown_and_repeated_arguments_are_refused {

@@ -79,21 +79,21 @@ proc run_inspect(selected: options.InspectOptions) -> Result[Int, Error] {
   Ok(0)
 }
 
-proc replace_process(workspace: Path, selected: options.ExecOptions) -> Result[Unit, Error] {
-  cd (workspace) {
-    env ({BOXES_ENVIRONMENT: selected.name}) { unix.exec(process.command_argv(selected.argv[0], selected.argv))? }?
-  }?
-  Ok()
+# Replaces this process, so it returns only when the command could not be started.
+proc start(argv: List[Str]) -> Int {
+  match unix.exec(process.command_argv(argv[0], argv)) {
+    Ok(_) => 0
+    Err(failure) => {
+      eprint f"boxes: exec: {argv[0]}: {failure.message}"
+      if failure is NotFound { 127 } else { 126 }
+    }
+  }
 }
 
 proc run_exec(selected: options.ExecOptions) -> Result[Int, Error] {
   let workspace = engine.usable_workspace(data_directory()?, selected.name)?
-  match replace_process(workspace, selected) {
-    Ok(_) => Ok(0)
-    Err(failure) => {
-      eprint f"boxes: exec: {selected.argv[0]}: {failure.message}"
-      Ok(if failure is NotFound { 127 } else { 126 })
-    }
+  cd (workspace) {
+    env ({BOXES_ENVIRONMENT: selected.name}) { start(selected.argv) }?
   }
 }
 

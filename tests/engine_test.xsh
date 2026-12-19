@@ -87,6 +87,26 @@ test a_killed_rm_is_finished_by_repeating_it {
   }
 }
 
+test a_finished_rm_killed_before_it_exits_leaves_nothing_to_settle {
+  tempdir dir {
+    let data = data_directory(dir)?
+    let _ = succeed(data, ["new", "box", "--template", "native"])?
+    killed_after("rm", data, "committed")?
+    assert succeed(data, ["ls"])? == ""
+    let _ = succeed(data, ["new", "box", "--template", "native"])?
+    assert names(data / "environments")?.len() == 1 and names(data / "locks")? == []
+  }
+}
+
+test exec_blames_boxes_when_the_workspace_is_gone {
+  tempdir dir {
+    let data = data_directory(dir)?
+    let _ = succeed(data, ["new", "box", "--template", "native"])?
+    Path(succeed(data, ["exec", "box", "--", "pwd", "-P"])?.trim()).remove()?
+    assert boxes(data, ["exec", "box", "--", "true"])?.code == 125
+  }
+}
+
 test a_name_is_reusable_after_an_interrupted_rm {
   tempdir dir {
     let data = data_directory(dir)?
@@ -177,6 +197,7 @@ test exec_passes_through_status_input_and_arguments {
     let _ = succeed(data, ["new", "box", "--template", "native"])?
     assert boxes(data, ["exec", "box", "--", "sh", "-c", "exit 7"])?.code == 7
     assert boxes(data, ["exec", "box", "--", "no-such-program"])?.code == 127
+    assert boxes(data, ["exec", "box", "--", "/etc/hosts"])?.code == 126
     assert boxes(data, ["exec", "missing", "--", "true"])?.code == 125
     assert succeed(data, ["exec", "box", "--", "printf", "%s|", "-h", "--json", "a b", "--"])? == "-h|--json|a b|--|"
     assert succeed(data, ["exec", "box", "--", "sh", "-c", "echo $BOXES_ENVIRONMENT"])? == "box\n"
