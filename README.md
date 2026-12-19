@@ -17,19 +17,19 @@ bin/boxes doctor
 
 ## Use
 
-`bin/boxes -h` prints every command. Commands take `--json` for machine-readable output and exit 0 on success, 1 on failure and 2 on a usage error.
+`bin/boxes -h` prints every command. Commands that report something take `--json`. Exit status is 0 on success, 1 on failure and 2 on a usage error.
 
 ## Develop
 
 | Command | Does |
 | --- | --- |
 | `make check` | Type-checks and tests the XSH code and checks the OpenTofu formatting, offline |
-| `make infra-plan` | Previews infrastructure changes; changes nothing in Google Cloud |
-| `make infra-apply` | Shows the plan, asks, then applies it |
+| `make infra-plan` | Previews infrastructure changes and saves the plan; changes nothing in Google Cloud |
+| `make infra-apply` | Shows the plan saved by `infra-plan`, asks, then applies exactly that |
 
 ## Read more
 
 - [Charter](docs/charter.md): what boxes owns and refuses
 - [Architecture](docs/architecture.md): parts, owners and budgets
-- [Roadmap](docs/roadmap.md): phases and current status
+- [Roadmap](docs/roadmap.md): parallel lanes, milestones and status
 - [Runbook](runbook/README.md): signing in, adopting the live VM, costs and recovery

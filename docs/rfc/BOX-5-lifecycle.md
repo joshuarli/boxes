@@ -1,0 +1,169 @@
+# BOX-5: Environment lifecycle
+
+Status: proposed
+
+## Summary
+
+Boxes manages five kinds of thing: environments, templates, snapshots, jobs and operations. One program on the machine that holds the environments keeps them in one SQLite file. There is no daemon. Every command that changes something records an operation first, so an interrupted command is finished or undone by the next one.
+
+## Motivation
+
+The [charter](../charter.md#guarantees) promises that interrupted commands need no manual repair and that unsaved work is never discarded silently. Those promises have to shape the stored state from the first command, because they are hard to add later.
+
+Two projects inform the requirements. Box2 shows what daily use needs: continuity, recovery and low latency. InstaBox shows good ergonomics: named machines, templates, detached jobs and cheap copies. Neither supplies code or decides how this works.
+
+## The five entities
+
+| Entity | Is | Lives until |
+| --- | --- | --- |
+| Environment | A named workspace, an isolation class and a backend | `boxes rm` |
+| Template | A file in `templates/` that declares how to make an environment | It is deleted from Git |
+| Snapshot | A named, read-only copy of one workspace | `boxes snapshot rm`, even if its environment is gone |
+| Job | One detached command in one environment, with its log and exit status | Its environment is removed |
+| Operation | One change, with an ID, its state and its recorded result | 30 days after it finishes |
+
+An environment stores the full template it was made from. Editing a template affects only environments made later.
+
+## Isolation
+
+| Class | Separates | Use for |
+| --- | --- | --- |
+| `native` | Nothing. Commands run as you, on the host | Your own trusted work |
+| `container` | Files and processes, sharing the host's kernel | Ordinary builds and dependencies |
+| `vm` | The whole machine, with its own kernel | Untrusted code |
+
+A template names the class it requires. If the host cannot provide that class, `boxes new` fails and says so. It never substitutes a weaker one. `ls` and `inspect` always show the class. A fork or a restored snapshot keeps the class of its source.
+
+## Environment states
+
+| State | Processes | Memory | Files |
+| --- | --- | --- | --- |
+| `running` | Kept | Kept | Kept |
+| `suspended` | Kept, paused | Kept | Kept |
+| `stopped` | Ended | Lost | Kept |
+
+`stop` and `start` work on every backend. `suspend` exists only where the backend can really keep memory; elsewhere it fails and names `stop`. Nothing suspends or wakes an environment automatically until a backend makes that cheap and safe.
+
+A state changes only when an operation finishes. An environment with an unfinished operation shows that operation beside its last state, so there are no separate "creating" or "stopping" states.
+
+## Commands
+
+```text
+boxes new xsh --template alpine-dev
+boxes ls | inspect ENV | usage [ENV]
+boxes exec ENV -- COMMAND...
+boxes exec --detach ENV -- COMMAND...
+boxes jobs ls ENV | logs ENV JOB [-f] | wait ENV JOB | kill ENV JOB
+boxes connect ENV
+boxes stop ENV | start ENV | suspend ENV
+boxes snapshot save ENV --name NAME | ls | rm NAME
+boxes new xsh-2 --snapshot NAME
+boxes fork ENV --name NAME | --count 6
+boxes forward ENV LOCAL_PORT:REMOTE_PORT
+boxes rm ENV
+```
+
+- **Reading never starts anything.** `ls`, `inspect`, `usage`, `jobs ls` and `logs` do not start, wake or repair an environment.
+- **`exec` streams and passes the command's exit status through.** Status 125 means that Boxes failed before the command started.
+- **`exec` on a stopped environment fails** and names `boxes start`.
+- **`connect`** attaches to the environment's tmux session. Losing the connection leaves the session running.
+- **`forward`** is an SSH tunnel in the foreground, bound to loopback. It stores nothing.
+- **`rm` refuses** unless every change in the workspace is committed and pushed, or `--discard` is given. Snapshots survive it.
+
+Over SSH, status 255 can mean a lost connection or a command that returned 255. Use a detached job when the result matters.
+
+## Where state lives
+
+Each machine that holds environments has one data directory:
+
+```text
+state.sqlite                  every record
+environments/ID/  snapshots/ID/  jobs/ID/
+```
+
+The record and the files it describes are on the same disk, so they cannot be separated. A client holds no state: it runs the same `boxes` command on the host over SSH. With several hosts, each is the authority for its own environments, and `ls` asks each one.
+
+Directories are named by ID. **The database row is what makes an environment exist**; a directory without a finished operation is leftover work to clean up.
+
+If a data directory is configured explicitly, it must already exist and contain Boxes' marker file. Otherwise every command fails. That is how the control host detects that its data disk is not mounted, instead of creating workspaces on the boot disk.
+
+SQLite comes from XSH's standard `sqlite` module, which the pinned runtime already includes.
+
+## Operations
+
+A command that changes something does this:
+
+1. In one transaction, check the preconditions and insert an open operation. A unique index allows one open operation per environment. Two commands that race get one winner and one clear refusal.
+2. Hold a file lock named after the operation. The kernel releases it if the process dies, so a dead owner is recognized without guessing from process IDs.
+3. Do the work. Each step can be repeated safely.
+4. In one transaction, change the environment and record the operation's result.
+
+The next command that changes the same environment first settles any open operation whose lock is free:
+
+| Operation | Recovery | Why |
+| --- | --- | --- |
+| `new`, `fork`, `snapshot save` | Undo: delete the new directory | The source is untouched and nothing was visible yet |
+| `rm`, `snapshot rm` | Finish | Deletion had begun, so the copy is incomplete |
+| `start`, `stop`, `suspend` | Ask the backend what is true and record it | The process may have died after the effect |
+
+The client chooses the operation ID and sends it with the command. If the connection drops before the answer arrives, retrying with the same ID returns the recorded result instead of acting twice.
+
+## Jobs
+
+A job is a detached tmux session that runs a small POSIX `sh` wrapper. The wrapper sends output to the job's log, waits for the command, and writes its exit status by atomic rename. Boxes adds no supervisor. The wrapper is `sh` because an idle XSH process uses about 16 MiB, which is too much per job on a 1 GiB host.
+
+| State | Means |
+| --- | --- |
+| `running` | The tmux session exists and no status has been written |
+| `exited` | A status was written |
+| `killed` | `jobs kill` ended it: `TERM`, then `KILL` after 10 seconds |
+| `lost` | The session is gone and no status was written, for example after a reboot |
+
+A lost job is never restarted automatically, because Boxes cannot know whether repeating it is safe.
+
+## Snapshots and forks
+
+A fork is an independent environment with a copy of another's files. Both commands make the same promise: **the copy shows the workspace at one moment.** Each backend must deliver that or refuse.
+
+| Backend | How | Refuses when |
+| --- | --- | --- |
+| Native | Copy-on-write clone of every file, then compare the source with its listing from before the copy | A job or session is active, or a file changed during the copy |
+| Container | The same, on the container's workspace | The same |
+| VM | Disk overlay, taken while the guest is stopped or its filesystem is frozen | The guest cannot freeze its filesystem |
+
+- **Copies are cheap or explicit.** If the filesystem cannot clone, the command fails and suggests `--full-copy`. XFS with reflink and APFS can clone. Threadripper's ext4 root cannot.
+- **`--count 6` is one operation.** All six appear, or none do.
+- **A fork gets a new identity:** environment ID, session names and, for a VM, machine ID, SSH host keys and random seed.
+- **A fork copies secrets** that are in the workspace. Templates and Boxes' own records never contain any.
+- **Memory is not copied.** Copying a running machine, with its memory and processes, is a separate problem for the VM research lane.
+
+## Delivery
+
+1. **Native files, on this machine:** `new`, `ls`, `inspect`, `exec`, `rm`, operations and recovery.
+2. **Jobs:** `exec --detach`, `jobs`, `stop`, `start`, `connect`.
+3. **Copies:** `snapshot` and `fork`.
+4. **Remote:** the same commands over SSH, with client operation IDs, and `forward`.
+5. **Container and VM backends.**
+
+Steps 1 to 3 need no Google Cloud resource. Step 1 is accepted when tests show that:
+
+- killing the command after every step of `new` and `rm` leaves a state that the next command settles;
+- two simultaneous `new` commands with one name produce one environment;
+- `rm` refuses uncommitted, unpushed and stashed work;
+- a template that requires `vm` fails on a host without that backend;
+- `ls` and `inspect` leave the data directory unchanged.
+
+## Alternatives considered
+
+- **A daemon that owns state.** Simplifies locking, but costs idle memory and breaks the charter's refusal of network daemons.
+- **Plain files instead of SQLite.** Rename makes one file atomic, not a change to several records.
+- **A central database on the control host.** A worker's environments would become unusable whenever the control host is down, and the record could disagree with the files.
+- **An environment state for every step.** Doubles the states and still needs an operation record to know how to recover.
+
+## Open questions
+
+None block step 1. Two are settled by measurement in the compute research lane: which VM backend to use, and whether Threadripper gets an XFS volume.
+
+## Decision
+
+The owner chose the five entities, the isolation rule, the command set and SQLite on 2026-12-19. The recovery table, job wrapper, copy guarantee and data directory rule are proposals awaiting acceptance.

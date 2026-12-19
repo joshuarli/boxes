@@ -6,7 +6,7 @@
 make infra-login
 ```
 
-This signs in as `joshua.r.li.98@gmail.com` in `~/.config/gcloud-boxes`, a configuration separate from the default one. Every infrastructure command names that account and the project `default-512823` explicitly. OpenTofu receives a short-lived access token through its environment; no application-default credentials are needed.
+This signs in as `joshua.r.li.98@gmail.com` in `~/.config/gcloud-boxes`, a configuration separate from the default one. Every infrastructure command names that account explicitly. The project, `default-512823`, is set in `infra/variables.tf`. OpenTofu receives a short-lived access token through its environment; no application-default credentials are needed.
 
 ## Preview and apply changes
 
@@ -15,7 +15,7 @@ make infra-plan
 make infra-apply
 ```
 
-`infra-plan` changes nothing in Google Cloud. `infra-apply` asks before it acts. Read the plan first: a plan that destroys or replaces `google_compute_instance.boxes` would delete the boot disk, and OpenTofu refuses it because of `prevent_destroy`.
+`infra-plan` changes nothing in Google Cloud. It saves the plan it shows in `infra/reviewed.tfplan`. `infra-apply` shows that saved plan again, waits for you to type `yes`, and carries out exactly that plan. OpenTofu refuses it if the state has changed since; then plan again. The saved plan can contain private details and stays out of Git. Read it before you agree: a plan that destroys or replaces `google_compute_instance.boxes` would delete the boot disk, and OpenTofu refuses it because of `prevent_destroy`.
 
 ## Adopt the live VM
 
@@ -25,7 +25,7 @@ The VM created on 2026-10-28 is running, but its OpenTofu state file is missing.
 Plan: 5 to import, 0 to add, 1 to change, 0 to destroy.
 ```
 
-The one change records labels the VM already has. If the plan adds or destroys anything, stop. Otherwise run `make infra-apply` once to write the state file, `infra/terraform.tfstate`. It stays out of Git. If it is lost again, repeat this step.
+The one change records labels the VM already has. If the plan adds or destroys anything, stop. Otherwise run `make infra-apply` to carry out that plan and write the state file, `infra/terraform.tfstate`. It stays out of Git. If it is lost again, repeat this step.
 
 ## Reach the VM
 

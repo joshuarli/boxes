@@ -1,15 +1,30 @@
 # Roadmap
 
-| Phase | Delivers | Status |
-| --- | --- | --- |
-| P0 Charter | Charter, provenance boundary, architecture | Done; fleet admission is BOX-6 |
-| P1 Foundations | Buildlib toolchain, XSH command, source layout, offline tests | Done |
-| P2 Infrastructure | Live resources adopted, host on our own Alpine image, IaC ownership | Next: BOX-1 to BOX-4 |
-| P3 Core | Create, list, run, connect, attach and remove environments | BOX-5 |
-| P4 Durability | Persistent workspaces, save and restore, interrupted-operation recovery | |
-| P5 Agents | Remote agents through `usr`, resumable sessions, structured results | |
-| P6 Placement | Threadripper and Niceforge as workers | |
-| P7 Optimization | Benchmarks and gates for the [budgets](architecture.md#budgets) | |
-| P8 Qualification | Sustained use, failure injection, recovery drills | |
+Four lanes run in parallel. Nothing in lanes B, C or D waits for the control host or touches live infrastructure.
 
-P2 comes before P3 because environments live on the host, and replacing its Ubuntu disk after they exist would mean migrating them.
+| Lane | Goal | Now | Then |
+| --- | --- | --- | --- |
+| A Infrastructure | The control host runs our own Alpine image, with proven deployment and recovery | BOX-2, BOX-9 | BOX-1, BOX-3, BOX-4, BOX-10 |
+| B Core product | Environments, jobs and copies work on a local machine, then over SSH | BOX-5, BOX-8 | Jobs, copies, remote use |
+| C Fleet compliance | Fleet policy and CI check every change | BOX-6 | BOX-7, BOX-11, BOX-13 |
+| D Compute research | Evidence for choosing a VM backend and a copy-on-write filesystem | BOX-12 | Container and VM backends |
+
+## Milestones
+
+| Milestone | Done when |
+| --- | --- |
+| Foundations | Done: pinned toolchain, one command, offline tests, infrastructure adopted in a plan |
+| Local core | An environment survives every injected interruption, on Linux and macOS |
+| Own host | The control host runs our image, and a second image has been rolled without losing the data disk |
+| Remote core | The same commands work on the control host, and a dropped connection loses nothing |
+| Agents | `usr` runs agents in environments, including `usr swarm --boxes ENV` over forks |
+| Workers | Heavy environments run on Threadripper or Niceforge |
+| Qualification | A month of daily use, plus recovery drills, within the [budgets](architecture.md#budgets) |
+
+## Later, or not at all
+
+- **Depends on a backend:** suspending idle environments and waking them.
+- **Evaluate through fleet infrastructure:** giving environments credentials through a proxy instead of copying them.
+- **Deferred:** public HTTPS access, shared network volumes.
+- **Not needed yet:** MCP, an HTTP API, SDKs.
+- **Refused:** desktop streaming. Agent skills belong to `usr`.

@@ -1,6 +1,6 @@
 # BOX-1: Build the control host's Alpine image
 
-Status: draft
+Status: accepted
 
 ## Summary
 
@@ -8,18 +8,43 @@ Build our own Alpine Linux disk image on Threadripper, test that it boots, and i
 
 ## Motivation
 
-The owner wants full control of the host's operating system: Alpine edge on musl, set up the way `usr` sets up every other Alpine server. IaC also manages only OpenRC hosts today, so Alpine removes the need for a systemd adapter.
+The owner wants full control of the host's operating system: Alpine on musl, set up the way `usr` sets up every other Alpine server. IaC also manages only OpenRC hosts today, so Alpine removes the need for a systemd adapter.
 
 The image must be built away from the host. The `usr` provisioner downloads from GitHub, and the host, which has only IPv6, cannot reach GitHub.
 
 ## Design
 
-1. **Install and provision** in QEMU with KVM on Threadripper, which has IPv4. Use the same steps as `usr`'s `host/alpine/tests/vm.sh`: the checksummed Alpine ISO, `setup-alpine` with an XFS reflink root and `linux-stable`, then the `server` profile at a recorded `usr` commit.
-2. **Adapt to Google Cloud.** Console on `ttyS0`. Storage and network drivers for virtio-scsi and virtio-net in the initramfs. An interface configuration that takes IPv4 from DHCP and IPv6 from DHCPv6. The root partition and filesystem grow on first boot.
+### Who builds what
+
+`usr` and the fleet's shared VM tooling own everything reusable. Boxes owns only the Google Cloud adaptation.
+
+| Step | Owner |
+| --- | --- |
+| Start, watch and stop the build's virtual machine | Buildlib's `vm.xsh` module, in progress in the [fleet virtualization campaign](https://github.com/laputa-systems/stuff/blob/main/docs/vm-foundation.md) |
+| Install Alpine and provision a server disk | A `usr` command, extracted from `host/alpine/tests/vm.sh` |
+| Choose the host's packages and services | A minimal `control-plane` profile in `usr` |
+| Adapt, seal, export, test and roll | `image/` in this repository |
+
+The `control-plane` profile contains OpenSSH, tmux, Tailscale, Git, the fleet's certificates and tuning, and nothing to compile with or run containers. The 1 GiB host does not build.
+
+### Steps
+
+1. **Install and provision** under KVM on Threadripper, which has IPv4: the checksummed Alpine ISO, an XFS root with reflink, `linux-stable`, then the `control-plane` profile at a recorded `usr` commit.
+2. **Adapt to Google Cloud.** Console on `ttyS0`. Storage and network drivers for virtio-scsi and virtio-net in the initramfs. IPv4 from DHCP and IPv6 from DHCPv6. The root filesystem grows on first boot.
 3. **Seal.** Remove everything that must be unique or secret: SSH host keys, the GitHub key the provisioner creates, the machine ID, Tailscale state, passwords, logs and package caches. First boot regenerates the host keys. A check mounts the finished image read-only and fails if any of these remain.
-4. **Export** `disk.raw` in a gzipped GNU tar, with a manifest recording the `usr` commit, ISO digest, package versions and image digest.
-5. **Test** by booting the exported file in QEMU with virtio-scsi, 1 GiB of memory and IPv6-only internet. Require SSH, `verify.sh server`, tmux and a clean second boot.
-6. **Roll** by uploading the archive, creating an image, and replacing the instance in one reviewed `make infra-apply`.
+4. **Export** `disk.raw` in a gzipped GNU tar, with a manifest recording the `usr` commit, ISO digest, package lock digest and image digest.
+5. **Test** the exported file, as described under [Qualification](#qualification).
+6. **Roll** by uploading the archive, creating an image and replacing the instance from one reviewed plan.
+
+### Pinned packages
+
+Alpine edge changes daily, so two builds from the same commit could differ. The image therefore installs from a lock:
+
+- `image/packages.lock` lists every installed package, including dependencies, with its version and SHA-256.
+- The packages themselves are kept on Threadripper, because edge deletes old versions. Builds install only from that copy.
+- Updating is a separate command that resolves the current edge, writes a new lock and shows the difference.
+
+The same lock gives the same packages. It does not promise a byte-identical disk image.
 
 ### Access
 
@@ -27,7 +52,43 @@ The image authorizes the public key in `infra/boxes.pub`. After first boot, conn
 
 ### Disks
 
-Split the 30 GB free allowance into a 10 GB boot disk, replaced with each image, and a 20 GB data disk that is kept. Workspaces live only on the data disk.
+Split the 30 GB free allowance into a 10 GB boot disk, replaced with each image, and a 20 GB data disk that is kept.
+
+- **The data disk cannot be deleted by a plan.** It is its own OpenTofu resource with `prevent_destroy`, and it is attached, not created, by the instance.
+- **A missing data disk stops Boxes.** The data directory must contain Boxes' marker file, as the [lifecycle design](BOX-5-lifecycle.md#where-state-lives) requires. The empty mount point on the boot disk is also made immutable, so nothing can write there by mistake.
+
+### Secure Boot
+
+Secure Boot is on today, and Alpine's boot loader is not signed by a key Google's firmware trusts by default. It may be turned off to qualify the image. The virtual TPM and integrity monitoring stay on. BOX-10 tracks turning Secure Boot back on with our own key.
+
+### Image storage
+
+Threadripper keeps every verified archive with its manifest. The uploaded archive and the Google Cloud image are deleted once the new instance passes its checks, because stored images are billed. Rolling back means uploading the previous archive again.
+
+## Before the Ubuntu disk is deleted
+
+1. List what is on it: home directories, `/etc` changes, service data, cron jobs and installed packages.
+2. Copy the parts worth keeping to Threadripper, and record SHA-256 digests on both sides.
+3. Restore that copy into an empty directory and compare the digests.
+4. Show the owner the list and the result. Only the owner approves deleting the disk.
+
+## Qualification
+
+Boot the exported file in QEMU with virtio-scsi, 1 GiB of memory and internet access over IPv6 only. Require:
+
+- SSH, the `usr` verification for the profile, tmux and a clean second boot;
+- a refusal from `boxes` when the data disk is absent;
+- a real request, not only a DNS lookup, to each service below.
+
+| Service | IPv6 address published on 2026-12-19 |
+| --- | --- |
+| Tailscale: control, packages | Yes |
+| Alpine packages, the fleet mirror and registry | Yes |
+| Anthropic, OpenAI, OpenRouter, OpenCode and Gemini APIs | Yes |
+| npm, PyPI, crates.io, Go proxy, Docker Hub | Yes |
+| GitHub, its API and downloads, `ghcr.io` | **No** |
+
+Published addresses do not prove that the service works over IPv6. An agent that needs GitHub cannot run on this host without a relay over the tailnet.
 
 ## Alternatives considered
 
@@ -35,13 +96,6 @@ Split the 30 GB free allowance into a 10 GB boot disk, replaced with each image,
 - **Provision a stock Alpine cloud image at first boot.** Fails because the host cannot reach GitHub, unless it pays for an IPv4 address.
 - **Keep Ubuntu and add systemd support to IaC.** Leaves one host unlike all the others, permanently.
 
-## Open questions
-
-1. **Where does the builder live?** Recommended: `usr` exposes "install and provision a server disk" as a command, because that code is its VM test today, and `image/` here does only steps 2 to 6. The alternative is a copy of the QEMU driver in this repository.
-2. **Secure Boot.** It is on today. Alpine's boot loader is not signed by a key Google's firmware trusts by default. Recommended: turn it off first and keep the virtual TPM and integrity monitoring; enrolling our own key can follow.
-3. **Which tools does the host need?** The `server` profile includes a full clang toolchain and a container engine. Recommended: start with the unchanged profile, measure disk and idle memory, and trim in `usr` only if the 10 GB disk or 1 GiB of memory is a problem.
-4. **Image storage cost.** Stored images may be billed outside the free tier. Check current pricing; if so, delete the Google Cloud image after each roll and keep the archive on Threadripper.
-
 ## Decision
 
-Alpine on our own image: decided by the owner on 2026-12-19. The open questions await the owner.
+Accepted by the owner on 2026-12-19: our own Alpine image; reusable building in `usr` or shared VM tooling; a minimal `control-plane` profile; Secure Boot off only for qualification; verified images on Threadripper and temporary ones in Google Cloud; pinned packages; a verified backup before replacement; a protected data disk; and IPv6-only qualification.
