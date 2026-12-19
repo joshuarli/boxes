@@ -3,15 +3,6 @@ Next: 15
 
 # TODO
 
-### BOX-6 · P1 · Admit boxes to the fleet catalog
-
-- **Area:** Fleet compliance
-- **Where:** ~/repos/laputa-systems/stuff fleet/catalog.toml, fleet/policy/buildlib.toml
-- **Problem:** Boxes is not in the fleet catalog, so no fleet policy checks it. Hosted CI jobs do not start, because GitHub has a billing block on private repositories.
-- **Recommendation:** Merge the stuff pull request that adds it at tier 2, run repomod topics apply for the tool and xsh topics, and keep repomod lint clean.
-- **Fix with:** none
-- **Effort:** S
-
 ### BOX-14 · P1 · Run detached jobs and sessions
 
 - **Area:** CLI / lifecycle

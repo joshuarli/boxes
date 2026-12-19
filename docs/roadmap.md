@@ -6,7 +6,7 @@ Four lanes run in parallel. Nothing in lanes B, C or D waits for the control hos
 | --- | --- | --- | --- |
 | A Infrastructure | The control host runs our own Alpine image, with proven deployment and recovery | BOX-9 | BOX-1, BOX-3, BOX-4, BOX-10 |
 | B Core product | Environments, jobs and copies work on a local machine, then over SSH | BOX-13, BOX-14 | Copies, remote use |
-| C Fleet compliance | Fleet policy and CI check every change | BOX-6 | BOX-7, BOX-11 |
+| C Fleet compliance | Fleet policy and CI check every change | BOX-11 | BOX-7 |
 | D Compute research | Evidence for choosing a VM backend and a copy-on-write filesystem | BOX-12 | Container and VM backends |
 
 ## Milestones
