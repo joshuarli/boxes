@@ -1,0 +1,17 @@
+{
+  "kind": "compute#network",
+  "id": "1000000000000000001",
+  "creationTimestamp": "2026-10-28T15:54:21.009-07:00",
+  "name": "boxes-vpc",
+  "selfLink": "https://www.googleapis.com/compute/v1/projects/example-project/global/networks/boxes-vpc",
+  "selfLinkWithId": "https://www.googleapis.com/compute/v1/projects/example-project/global/networks/1000000000000000001",
+  "autoCreateSubnetworks": false,
+  "subnetworks": [
+    "https://www.googleapis.com/compute/v1/projects/example-project/regions/us-west1/subnetworks/boxes-subnet"
+  ],
+  "routingConfig": {
+    "routingMode": "REGIONAL",
+    "bgpBestPathSelectionMode": "LEGACY"
+  },
+  "networkFirewallPolicyEnforcementOrder": "AFTER_CLASSIC_FIREWALL"
+}

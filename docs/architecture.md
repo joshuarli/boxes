@@ -31,6 +31,12 @@ That is why the host runs an [image built elsewhere](rfc/BOX-1-alpine-image.md) 
 
 `infra/imports.tf` names every live resource, so the OpenTofu state file is a cache: with a missing state file, the next plan imports the resources instead of creating duplicates. `prevent_destroy` makes OpenTofu refuse any plan that would replace the instance.
 
+### Why not our own engine
+
+A read-only checker written in XSH reads the live resources and compares them with a declaration. On 2026-12-19 it agreed with OpenTofu on all 60 field values both report. It also reported 28 of 28 deliberate changes, where OpenTofu reported 25. It took 0.7 s against 1.9 s, and half of its time is `gcloud` starting.
+
+Boxes keeps OpenTofu. Listing what Google fills in by itself took 52 lines for these few resources, twice the comparison's 26, and grows with each kind of resource while the comparison does not. That part is what a provider maintains for us. The checker also cannot change anything: creating, updating, replacing, ordering and recovering are the larger part of the work. Reconsider if OpenTofu or its Google provider stops being maintained, or if boxes needs a resource they do not support.
+
 ## Budgets
 
 | Budget | Target | Measured |

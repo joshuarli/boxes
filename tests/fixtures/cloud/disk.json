@@ -1,0 +1,60 @@
+{
+  "kind": "compute#disk",
+  "id": "1000000000000000001",
+  "creationTimestamp": "2026-10-28T15:55:18.821-07:00",
+  "name": "boxes",
+  "sizeGb": "30",
+  "zone": "https://www.googleapis.com/compute/v1/projects/example-project/zones/us-west1-b",
+  "status": "READY",
+  "selfLink": "https://www.googleapis.com/compute/v1/projects/example-project/zones/us-west1-b/disks/boxes",
+  "sourceImage": "https://www.googleapis.com/compute/v1/projects/ubuntu-os-cloud/global/images/ubuntu-2604-resolute-amd64-v20261021",
+  "sourceImageId": "1000000000000000001",
+  "type": "https://www.googleapis.com/compute/v1/projects/example-project/zones/us-west1-b/diskTypes/pd-standard",
+  "licenses": [
+    "https://www.googleapis.com/compute/v1/projects/ubuntu-os-cloud/global/licenses/ubuntu-2604-lts"
+  ],
+  "guestOsFeatures": [
+    {
+      "type": "VIRTIO_SCSI_MULTIQUEUE"
+    },
+    {
+      "type": "SEV_CAPABLE"
+    },
+    {
+      "type": "SEV_SNP_CAPABLE"
+    },
+    {
+      "type": "SEV_LIVE_MIGRATABLE"
+    },
+    {
+      "type": "SEV_LIVE_MIGRATABLE_V2"
+    },
+    {
+      "type": "SNP_SVSM_CAPABLE"
+    },
+    {
+      "type": "IDPF"
+    },
+    {
+      "type": "TDX_CAPABLE"
+    },
+    {
+      "type": "UEFI_COMPATIBLE"
+    },
+    {
+      "type": "GVNIC"
+    }
+  ],
+  "lastAttachTimestamp": "2026-10-28T15:55:19.359-07:00",
+  "users": [
+    "https://www.googleapis.com/compute/v1/projects/example-project/zones/us-west1-b/instances/boxes"
+  ],
+  "labelFingerprint": "AAAAAAAAAAA=",
+  "licenseCodes": [
+    "7118246716619807950"
+  ],
+  "physicalBlockSizeBytes": "4096",
+  "enableConfidentialCompute": false,
+  "satisfiesPzi": true,
+  "architecture": "X86_64"
+}

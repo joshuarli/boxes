@@ -1,0 +1,27 @@
+{
+  "kind": "compute#subnetwork",
+  "id": "1000000000000000001",
+  "creationTimestamp": "2026-10-28T15:54:44.861-07:00",
+  "name": "boxes-subnet",
+  "network": "https://www.googleapis.com/compute/v1/projects/example-project/global/networks/boxes-vpc",
+  "ipCidrRange": "10.42.0.0/24",
+  "gatewayAddress": "10.42.0.1",
+  "region": "https://www.googleapis.com/compute/v1/projects/example-project/regions/us-west1",
+  "selfLink": "https://www.googleapis.com/compute/v1/projects/example-project/regions/us-west1/subnetworks/boxes-subnet",
+  "privateIpGoogleAccess": true,
+  "fingerprint": "AAAAAAAAAAA=",
+  "allowSubnetCidrRoutesOverlap": false,
+  "enableFlowLogs": false,
+  "privateIpv6GoogleAccess": "DISABLE_GOOGLE_ACCESS",
+  "externalIpv6Prefix": "2001:db8:0:0:0:0:0:0/64",
+  "purpose": "PRIVATE",
+  "logConfig": {
+    "enable": false,
+    "aggregationInterval": "INTERVAL_5_SEC",
+    "flowSampling": 0.5,
+    "metadata": "INCLUDE_ALL_METADATA"
+  },
+  "stackType": "IPV4_IPV6",
+  "ipv6AccessType": "EXTERNAL",
+  "ipv6GceEndpoint": "VM_AND_FR"
+}
