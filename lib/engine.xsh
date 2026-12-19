@@ -173,7 +173,8 @@ proc finish(db: SqliteDb, operation: Operation, outcome: Outcome) [fs, time, err
   Ok()
 }
 
-proc sockets_of(data: DataDirectory, id: Str) -> Result[List[Path], Error] {
+# The sockets of an environment, and the lock files that tmux keeps beside them while it starts.
+proc tmux_files(data: DataDirectory, id: Str) -> Result[List[Path], Error] {
   let directory = data.path / "tmux"
   if !directory.exists()? { return Ok([]) }
   Ok([entry.path for entry in fs.children(directory)? if entry.path.name().starts_with(id)])
@@ -195,7 +196,7 @@ proc end_processes(data: DataDirectory, tmux: Path, id: Str) -> Result[Unit, Err
     for entry in fs.children(jobs_root)? { fs.unlock(fs.lock(entry.path / "lock")?)? }
   }
   let session = session_socket(data, id)
-  sessions.end_jobs(tmux, [socket for socket in sockets_of(data, id)? if socket != session], GRACE_MS)?
+  sessions.end_jobs(tmux, [found for found in tmux_files(data, id)? if found != session and !found.name().ends_with(".lock")], GRACE_MS)?
   sessions.close(tmux, session)?
   Ok()
 }
@@ -205,7 +206,7 @@ proc delete_files(data: DataDirectory, tmux: Path, id: Str) -> Result[Unit, Erro
     return Err(LifecycleError.Refused("the state database holds an unexpected value"))
   }
   end_processes(data, tmux, id)?
-  for socket in sockets_of(data, id)? { socket.remove(missing_ok: true)? }
+  for found in tmux_files(data, id)? { found.remove(missing_ok: true)? }
   let directory = data.path / "environments" / id
   if !directory.exists()? { return Ok() }
   # Package caches, such as Go's, contain directories that their owner cannot write to.

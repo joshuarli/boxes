@@ -20,6 +20,17 @@ proc detach_and_wait(data: Path, argv: List[Str]) -> Result[Str, Error] {
   Ok(number)
 }
 
+# Wait until a process is gone. One that has ended still answers until init collects it.
+proc disappears(pid_file: Path) -> Result[Unit, Error] {
+  let pid = pid_file.read_text()?.trim().parse_int()?
+  for _i in range(100) {
+    if process.kill(pid, "0") is Err(_) { return Ok() }
+    time.sleep(50ms)?
+  }
+  test.fail(f"process {pid} is still there")
+  Ok()
+}
+
 # Wait for a file that a job writes once it runs.
 proc appears(target: Path) -> Result[Unit, Error] {
   for _i in range(200) {
@@ -74,7 +85,7 @@ test kill_ends_the_whole_job_and_says_so {
     time.sleep(50ms)?
     let _ = support.succeed(data, ["jobs", "kill", "box", number])?
     assert support.succeed(data, ["jobs", "ls", "box"])?.starts_with("1  killed 143  ")
-    assert support.boxes(data, ["exec", "box", "--", "sh", "-c", "kill -0 $(cat child)"])?.code != 0
+    disappears(child)?
     assert "is not running" in support.boxes(data, ["jobs", "kill", "box", number])?.stderr
   }
 }
@@ -88,6 +99,18 @@ test a_job_that_ignores_term_is_killed_after_the_grace_period {
     let began = time.now()
     sessions.end_jobs(tmux, [socket], 300)?
     assert time.now() - began >= 300 and !sessions.alive(socket)?
+  }
+}
+
+test a_background_process_that_outlives_its_job_is_killed_too {
+  tempdir dir {
+    let tmux = fs.cwd()? / ".tools/bin/tmux"
+    let stubborn = f"trap '' TERM HUP; echo $$ >{dir}/pid; while :; do sleep 0.1; done"
+    sessions.start(tmux, dir / "s", dir, ["sh", "-c", "sh -c \"$1\" & wait", "sh", stubborn])?
+    appears(dir / "pid")?
+    sessions.end_jobs(tmux, [dir / "s"], 300)?
+    assert (dir / "status").read_text()? == "143\n"
+    disappears(dir / "pid")?
   }
 }
 
@@ -153,8 +176,7 @@ test rm_refuses_a_running_job_unless_told_to_end_it {
     support.killed_after("rm", data, "recorded")?
     let _ = support.succeed(data, ["rm", "box"])?
     assert support.names(data / "environments")? == [] and support.names(data / "tmux")? == []
-    time.sleep(50ms)?
-    assert process.kill((dir / "pid").read_text()?.trim().parse_int()?, "0") is Err(_)
+    disappears(dir / "pid")?
   }
 }
 
@@ -170,7 +192,7 @@ test a_session_survives_a_lost_connection {
     env ({BOXES_DATA: data, HOME: dir, XDG_CONFIG_HOME: dir}) { run $tmux -S $terminal -f /dev/null new-session -d -- $entry connect box }?
     var open = false
     for _i in range(200) {
-      for name in support.names(data / "tmux")? { open = open or sessions.alive(data / "tmux" / name)? }
+      open = sessions.alive(data / "tmux" / support.names(data / "environments")?[0])?
       if open { break }
       time.sleep(50ms)?
     }

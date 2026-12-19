@@ -48,35 +48,34 @@ export proc alive(socket: Path) -> Result[Bool, Error] {
   }
 }
 
-proc still_alive(sockets: List[Path]) -> Result[List[Path], Error] {
-  var found: List[Path] = []
-  for socket in sockets { if alive(socket)? { found += [socket] } }
-  Ok(found)
-}
-
-proc signal(tmux: Path, socket: Path, name: Str) -> Result[Unit, Error] {
+# The process groups running at this socket. A job's group is the one its first shell leads.
+proc groups_at(tmux: Path, socket: Path) -> Result[List[Int], Error] {
+  if !alive(socket)? { return Ok([]) }
   let out = run.capture --text $tmux -S $socket list-panes -a -F "#{pane_pid}"
-  for line in out.stdout.lines() {
-    # The group may have ended since tmux listed it, which is what the signal is for.
-    match process.kill_group(line.parse_int()?, name) {
-      Ok(_) => {}
-      Err(_) => {}
-    }
-  }
-  Ok()
+  Ok([line.parse_int()? for line in out.stdout.lines()])
 }
 
-## End jobs: TERM, then KILL for those still running after the grace period.
+# Signal a group and say whether it was there. Signal 0 only asks.
+proc reached(group: Int, signal: Str) -> Bool {
+  match process.kill_group(group, signal) {
+    Ok(_) => true
+    Err(_) => false
+  }
+}
+
+## End jobs: TERM, then KILL for any process of theirs still running after the grace period.
 export proc end_jobs(tmux: Path, sockets: List[Path], grace_ms: Int) -> Result[Unit, Error] {
-  var left = still_alive(sockets)?
-  for socket in left { signal(tmux, socket, "TERM")? }
+  var left: List[Int] = []
+  for socket in sockets { left += groups_at(tmux, socket)? }
+  left = [group for group in left if reached(group, "TERM")]
   let deadline = time.now() + grace_ms
+  # Wait for the groups, not the servers: a background process can outlive its job's command.
   while !left.is_empty() and time.now() < deadline {
     time.sleep(POLL)?
-    left = still_alive(left)?
+    left = [group for group in left if reached(group, "0")]
   }
-  for socket in left { signal(tmux, socket, "KILL")? }
-  for socket in left { close(tmux, socket)? }
+  for group in left { let _ = reached(group, "KILL") }
+  for socket in sockets { close(tmux, socket)? }
   Ok()
 }
 
