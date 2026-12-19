@@ -1,0 +1,23 @@
+# boxes
+
+Read the [charter](docs/charter.md) before design decisions and the [roadmap](docs/roadmap.md) before starting work. Open work is in [TODO.md](TODO.md).
+
+## Layout
+
+- `bin/boxes`: the entry point; `bin/boxes.xsh` dispatches to `lib/`.
+- `lib/options.xsh`: the one declaration of every command; parsing and help both come from it.
+- `tools/setup.xsh`, `tools/tasks.xsh`: toolchain setup and the repository's tasks, run by Buildlib.
+- `bootstrap/`: Buildlib's task entry, copied verbatim, and its lock. Never edit either by hand.
+- `sources.lock.json`, `tools.lock.json`: upstream and owned tool pins.
+- `infra/`: the Google Cloud resources and `infra.xsh`, which operates them.
+- `tests/`: `*_test.xsh`, all offline.
+
+## Rules
+
+- Every tool comes from a lock through `make setup`. No Homebrew, no reliance on a tool found on `PATH`.
+- XSH for logic, POSIX `sh` only to reach the pinned runtime.
+- `make check` never contacts a host. Run it before reporting a change done.
+- Google Cloud access uses only the personal account, in `~/.config/gcloud-boxes`. Never use or change the default gcloud configuration, which holds a work login.
+- Do not run `make infra-apply` unless asked. Replacing the instance deletes its boot disk.
+- Do not copy code, configuration or credentials from Box2. See [provenance](docs/charter.md#provenance).
+- Help lists only commands that work.

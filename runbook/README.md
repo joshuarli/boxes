@@ -1,0 +1,50 @@
+# Runbook
+
+## Sign in to Google Cloud
+
+```sh
+make infra-login
+```
+
+This signs in as `joshua.r.li.98@gmail.com` in `~/.config/gcloud-boxes`, a configuration separate from the default one. Every infrastructure command names that account and the project `default-512823` explicitly. OpenTofu receives a short-lived access token through its environment; no application-default credentials are needed.
+
+## Preview and apply changes
+
+```sh
+make infra-plan
+make infra-apply
+```
+
+`infra-plan` changes nothing in Google Cloud. `infra-apply` asks before it acts. Read the plan first: a plan that destroys or replaces `google_compute_instance.boxes` would delete the boot disk, and OpenTofu refuses it because of `prevent_destroy`.
+
+## Adopt the live VM
+
+The VM created on 2026-10-28 is running, but its OpenTofu state file is missing. With no state, the plan reads:
+
+```text
+Plan: 5 to import, 0 to add, 1 to change, 0 to destroy.
+```
+
+The one change records labels the VM already has. If the plan adds or destroys anything, stop. Otherwise run `make infra-apply` once to write the state file, `infra/terraform.tfstate`. It stays out of Git. If it is lost again, repeat this step.
+
+## Reach the VM
+
+The VM accepts the private half of `infra/boxes.pub` as user `ubuntu`, over public IPv6, from a network that has IPv6:
+
+```sh
+ssh -F none -i PRIVATE_KEY ubuntu@2600:1900:4040:16d::
+```
+
+If the private key is lost, put a new public key in `infra/boxes.pub` and apply. Google Cloud delivers it through instance metadata without a restart, provided the VM's guest agent is running.
+
+## Costs
+
+The resources fit Google's Always Free allowance: one `e2-micro` in an eligible US region, 30 GB of standard disk and 1 GB of outbound traffic a month. That is not a billing guarantee. A public IPv4 address, snapshots, extra disks, stored images and further traffic can all cost money. Set a budget alert; it warns but does not cap spending.
+
+## Update a pinned tool
+
+- **Buildlib and its XSH runtime:** copy `bootstrap/buildlib-tasks` from the Buildlib commit and take the lock rows from that commit's release notes. Update the `xsh` and `xsht` entries in `sources.lock.json` to the same XSH revision; a test compares them.
+- **Other upstream tools:** change the version, URL, size and SHA-256 in `sources.lock.json`. Take the digest from the publisher where one is published.
+- **The Google provider:** run `.tools/bin/tofu -chdir=infra providers lock -platform=darwin_arm64 -platform=linux_amd64 -platform=linux_arm64`.
+
+Then run `make setup check`.
