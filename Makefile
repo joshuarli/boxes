@@ -4,7 +4,7 @@ BUILDLIB := sh bootstrap/buildlib-tasks
 INFRA := .tools/bin/xsh infra/infra.xsh --
 export TMPDIR
 
-.PHONY: help setup check lint test clean infra-login infra-plan infra-apply infra-output
+.PHONY: help setup check lint test test-ci clean infra-login infra-plan infra-apply infra-output
 
 help:
 	@printf '%s\n' \
@@ -12,6 +12,7 @@ help:
 	  'make check         everything lint and test do' \
 	  'make lint          type-check the XSH code and check the OpenTofu formatting' \
 	  'make test          type-check and run the offline tests' \
+	  'make test-ci       run make test without a network, on a Linux CI runner' \
 	  'make clean         remove the toolchain links; make setup restores them' \
 	  'make infra-login   sign in to Google Cloud with the personal account' \
 	  'make infra-plan    preview infrastructure changes and save the plan; changes nothing' \
@@ -26,6 +27,10 @@ setup: | $(TMPDIR)
 
 check lint test: | $(TMPDIR)
 	@$(BUILDLIB) tools/tasks.xsh run $@
+
+# Hosted runners let only root create a network namespace.
+test-ci:
+	@sudo --preserve-env unshare --net -- sudo --preserve-env --user "$$(id -un)" $(MAKE) test
 
 clean:
 	@rm -rf .tools

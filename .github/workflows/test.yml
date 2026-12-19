@@ -28,4 +28,4 @@ jobs:
         with:
           persist-credentials: false
       - run: make setup
-      - run: sudo --preserve-env unshare --net -- sudo --preserve-env --user runner make test
+      - run: make test-ci
