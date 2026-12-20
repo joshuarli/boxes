@@ -33,7 +33,7 @@ export proc unsaved(git: List[Str], workspace: Path) [fs, process, env, error] -
   }
   # Last, so that this reason also means that everything else is saved. Git ends the name of a directory with a slash.
   let ignored = [
-    line.byte_slice(3) for line in git_output(git, ["status", "--porcelain", "--ignored=matching"])?.lines()
+    line.byte_slice(3) for line in git_output(git, ["status", "--porcelain", "--ignored=matching", "--untracked-files=all"])?.lines()
     if line.starts_with("!! ") and !line.ends_with("/") and !line.ends_with("/\"")
   ]
   if !ignored.is_empty() {

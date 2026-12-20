@@ -134,7 +134,7 @@ test rm_refuses_files_that_git_ignores_unless_their_directory_is_ignored {
     let _ = support.succeed(data, ["new", "box", "--template", "native"])?
     let work = support.succeed(data, ["exec", "box", "--", "pwd", "-P"])?.trim()
     fp"{work}/.gitignore".write("target/\n*.env\n")?
-    for step in [["init", "--quiet"], ["add", ".gitignore"], ["commit", "--quiet", "-m", "one"], ["remote", "add", "origin", origin.display()], ["push", "--quiet", "origin", "main"]] {
+    for step in [["init", "--quiet"], ["add", ".gitignore"], ["commit", "--quiet", "-m", "one"], ["remote", "add", "origin", origin.display()], ["push", "--quiet", "origin", "main"], ["config", "status.showUntrackedFiles", "no"]] {
       git(["-C", work] + step)?
     }
     let _ = support.succeed(data, ["exec", "box", "--", "sh", "-c", "mkdir target target/deep only 'two words'; touch target/deep/x target/y.env only/a.env 'two words/b.env'"])?
