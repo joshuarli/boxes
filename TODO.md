@@ -12,14 +12,13 @@ Next: 23
 - **Fix with:** none
 - **Effort:** L
 - **Design:** docs/rfc/BOX-1-alpine-image.md
-- **Blocked by:** BOX-9
 
 ### BOX-3 · P2 · Replace the Ubuntu VM with the Alpine image
 
 - **Area:** Infrastructure
 - **Where:** infra/main.tf; infra/cloud-init.yaml; runbook/README.md
 - **Problem:** Moving to the new image replaces the instance and deletes its 30 GB boot disk. prevent_destroy blocks that until it is lifted on purpose. Whether the disk holds anything worth keeping is unknown.
-- **Recommendation:** Back up the old disk and prove the restore as the RFC describes; until then the VM and its disk stay protected. Then add the protected data disk, roll to the image, enroll Tailscale, close public SSH, delete cloud-init.yaml and delete the uploaded image. Make the change with iac's cloud engine if its steps CE-2 and CE-3 are proven by then, and otherwise with OpenTofu.
+- **Recommendation:** Back up the old disk and prove the restore as the RFC describes; until then the VM and its disk stay protected. Roll by attaching a new boot disk to the same instance if the trial in the IaC roadmap shows that Google allows it, because nothing is then deleted; otherwise replace the instance. Then add the protected data disk, enroll Tailscale, close public SSH, delete cloud-init.yaml and delete the uploaded image. Make the change with the cloud engine of IaC if its steps CE-2 and CE-3 are proven by then, and otherwise with OpenTofu.
 - **Fix with:** none
 - **Effort:** M
 - **Blocked by:** BOX-1, owner: approve deleting the Ubuntu disk after seeing the verified backup
@@ -33,15 +32,6 @@ Next: 23
 - **Fix with:** none
 - **Effort:** M
 - **Blocked by:** BOX-3
-### BOX-9 · P2 · Extract the server disk builder and control-plane profile into usr
-
-- **Area:** Infrastructure / image
-- **Where:** ~/usr host/alpine/disk.sh, host/alpine/vm, host/alpine/packages-control-plane.txt
-- **Problem:** The code that installs and provisions an Alpine disk exists only inside the usr VM test, and the smallest usr profile includes a full clang toolchain and a container engine.
-- **Recommendation:** Built, and proven on Threadripper: a control-plane mode, and a command that builds a server disk from a package lock. Close this when joshuarli/usr#252 is merged.
-- **Fix with:** none
-- **Effort:** L
-- **Blocked by:** joshuarli/usr#252
 
 ### BOX-12 · P2 · Measure copy-on-write storage and VM forks
 
@@ -80,30 +70,12 @@ Next: 23
 - **Fix with:** none
 - **Effort:** M
 
-### BOX-21 · P3 · Offer a small container template and try arm64
-
-- **Area:** Core product / containers
-- **Where:** templates/container.toml; lib/containers.xsh
-- **Problem:** The only container template downloads a 660 MB image with a full C toolchain, also for work that needs none. No container has been run on arm64.
-- **Recommendation:** Add a template on the fleet's pinned plain Alpine image if its tools are enough for a real task, and run both templates once on arm64 through ctrs on a Mac.
-- **Fix with:** none
-- **Effort:** S
-
 ### BOX-22 · P3 · Keep the tests within their time limit on a busy disk
 
 - **Area:** Tests
 - **Where:** tools/tasks.xsh; tests/
 - **Problem:** On Threadripper, 13 of 84 tests ran into xsht's 120 s limit while other work kept the disk busy and the kernel was slow to flush it. They passed in the next run. xsht runs up to 32 tests at once there. A failure that means a busy machine hides one that means a defect.
 - **Recommendation:** Measure the suite there with fewer jobs and with the disk kept busy. Then set the number of jobs or lessen the waiting on the disk, whichever the measurement supports. Do not only raise the limit.
-- **Fix with:** none
-- **Effort:** S
-
-### BOX-7 · P4 · Run gcloud on the owned CPython
-
-- **Area:** Toolchain
-- **Where:** sources.lock.json; infra/infra.xsh
-- **Problem:** gcloud needs a separate upstream CPython 3.14 because the owned CPython 3.15.1 raises NotImplementedError (RTLS cannot apply SSL option changes 0x4000) when gcloud sets SSLContext.options.
-- **Recommendation:** File the gap in python-build. When a release accepts that option and gcloud supports its Python version, drop the gcloud-python pin for the Buildlib cpython tool.
 - **Fix with:** none
 - **Effort:** S
 
