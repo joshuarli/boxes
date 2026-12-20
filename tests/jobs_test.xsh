@@ -217,7 +217,8 @@ test a_session_survives_a_lost_connection {
     env ({BOXES_DATA: data, HOME: dir, XDG_CONFIG_HOME: dir}) { run $tmux -S $terminal -f /dev/null new-session -d -- $entry connect box }?
     var open = false
     for _i in range(200) {
-      open = sessions.alive(data / "tmux" / support.names(data / "environments")?[0])?
+      # The socket answers before the session exists, and a connection lost by then leaves none.
+      open = (run.status $tmux -S (data / "tmux" / support.names(data / "environments")?[0]) has-session).ok
       if open { break }
       time.sleep(50ms)?
     }
