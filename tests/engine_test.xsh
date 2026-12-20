@@ -96,6 +96,24 @@ test simultaneous_new_commands_make_one_environment {
   }
 }
 
+test a_command_waits_for_a_write_that_takes_longer_than_sqlite_does {
+  tempdir dir {
+    let data = support.data_directory(dir)?
+    let _ = support.succeed(data, ["new", "other", "--template", "native"])?
+    let db = sqlite.open(data / "state.sqlite", mode: .ReadWrite)?
+    db.begin(mode: .Immediate)
+    let out = dir / "out"
+    env ({BOXES_DATA: data}) {
+      run sh -c r"""("$0" new box --template native >"$1.part" 2>&1; echo $? >>"$1.part"; mv "$1.part" "$1") >/dev/null 2>&1 &""" (fs.cwd()? / "bin/boxes") $out
+    }?
+    time.sleep(7s)?
+    assert !out.exists()?
+    db.rollback()
+    support.appears(out)?
+    assert out.read_text()? == "0\n"
+  }
+}
+
 test rm_refuses_every_kind_of_unsaved_work {
   tempdir dir {
     let data = support.data_directory(dir)?

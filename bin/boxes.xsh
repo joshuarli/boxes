@@ -22,6 +22,9 @@ const CHUNK = 65536
 const EPIPE = 32
 const READER_GONE = 141
 
+# Line ends, and the sequences that make a terminal do something.
+const UNPRINTABLE = rx"[\x00-\x1f\x7f]+"
+
 type Listing = {schema: Int, environments: List[engine.Environment]}
 type SnapshotListing = {schema: Int, snapshots: List[engine.Snapshot]}
 type Reachable = {state: engine.EnvironmentState, address: Str}
@@ -153,7 +156,7 @@ proc run_jobs_list(selected: options.InspectOptions) -> Result[Int, Error] {
   }
   for item in found {
     let ended = if item.status == null { "" } else { f" {item.status}" }
-    print f"{item.job}  {item.state}{ended}  {item.command.join(" ")}"
+    print f"{item.job}  {item.state}{ended}  {UNPRINTABLE.replace(item.command.join(" "), with: " ")}"
   }
   Ok(0)
 }

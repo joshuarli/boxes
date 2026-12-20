@@ -28,8 +28,10 @@ test a_job_keeps_its_output_and_status {
     assert support.boxes(data, ["jobs", "wait", "box", "1"])?.code == 7
     assert support.succeed(data, ["jobs", "logs", "box", "1"])? == "out\nerr\n"
     assert support.succeed(data, ["jobs", "ls", "box"])?.starts_with("1  exited 7  sh -c ")
-    assert detach(data, ["true"])? == "2"
+    # A job is one line, whatever its command contains.
+    assert detach(data, ["true", "a\nb\u{1b}[2J"])? == "2"
     assert support.boxes(data, ["jobs", "wait", "box", "2"])?.code == 0
+    assert support.succeed(data, ["jobs", "ls", "box"])?.lines()[1] == "2  exited 0  true a b [2J"
     assert "has no job 3" in support.boxes(data, ["jobs", "logs", "box", "3"])?.stderr
   }
 }
@@ -131,7 +133,8 @@ test a_background_process_that_outlives_its_job_is_killed_too {
     let stubborn = f"trap '' TERM HUP; echo $$ >{dir}/pid; while :; do sleep 0.1; done"
     sessions.start(tmux, dir / "s", dir, ["sh", "-c", "sh -c \"$1\" & wait", "sh", stubborn])?
     support.appears(dir / "pid")?
-    sessions.end_jobs(tmux, [dir / "s"], 300)?
+    # The job's shell has this long to record its status.
+    sessions.end_jobs(tmux, [dir / "s"], 3000)?
     assert (dir / "status").read_text()? == "143\n"
     support.disappears(dir / "pid")?
   }
@@ -215,7 +218,8 @@ test a_session_survives_a_lost_connection {
     env ({BOXES_DATA: data, HOME: dir, XDG_CONFIG_HOME: dir}) { run $tmux -S $terminal -f /dev/null new-session -d -- $entry connect box }?
     var open = false
     for _i in range(200) {
-      open = sessions.alive(data / "tmux" / support.names(data / "environments")?[0])?
+      # The socket answers before the session exists, and a connection lost by then leaves none.
+      open = (run.status $tmux -S (data / "tmux" / support.names(data / "environments")?[0]) has-session).ok
       if open { break }
       time.sleep(50ms)?
     }

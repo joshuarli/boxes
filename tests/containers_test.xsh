@@ -178,6 +178,21 @@ test rm_runs_git_in_a_container_too {
   }
 }
 
+# Git records where its untracked cache was made, and a container sees a workspace at another path than this machine does.
+test rm_is_quiet_about_an_untracked_cache_made_elsewhere_and_keeps_it {
+  tempdir dir {
+    let at = make(dir)?
+    let _ = succeed(at, ["exec", "box", "--", "sh", "-c", "git init -q moved && git -C moved update-index --force-untracked-cache && mv moved/.git . && rmdir moved && touch new"])?
+    let index = Path(succeed(at, ["exec", "box", "--", "pwd", "-P"])?.trim()) / ".git/index"
+    let recorded = index.read_bytes()?
+    assert boxes(at, ["rm", "box"])?.stderr == "boxes: box was not removed: it has uncommitted changes. Save the work, or pass --discard to lose it\n"
+    assert index.read_bytes()? == recorded
+    index.write("broken")?
+    let failed = boxes(at, ["rm", "box"])?
+    assert failed.code == 1 and "index file smaller than expected" in failed.stderr
+  }
+}
+
 test a_copy_has_a_container_of_its_own {
   tempdir dir {
     let at = make(dir)?

@@ -34,7 +34,7 @@ The `control-plane` profile contains OpenSSH, tmux, Tailscale, Git, the fleet's 
 3. **Seal.** Remove everything that must be unique or secret: SSH host keys, the GitHub key the provisioner creates, the machine ID, Tailscale state, passwords, logs and package caches. First boot regenerates the host keys. A check mounts the finished image read-only and fails if any of these remain.
 4. **Export** `disk.raw` in a gzipped GNU tar, with a manifest recording the `usr` commit, ISO digest, package lock digest and image digest.
 5. **Test** the exported file, as described under [Qualification](#qualification).
-6. **Roll** by uploading the archive, creating an image and replacing the instance from one reviewed plan.
+6. **Roll** by uploading the archive, creating an image and replacing the instance from one reviewed plan. Google can also stop an instance, detach its boot disk, attach another and start it. If a trial on a throwaway instance shows that this works, roll that way: the instance keeps its identity and addresses, and the old disk stays whole, so going back is attaching it again.
 
 ### Pinned packages
 
@@ -63,7 +63,7 @@ Secure Boot is on today, and Alpine's boot loader is not signed by a key Google'
 
 ### Image storage
 
-Threadripper keeps every verified archive with its manifest. The uploaded archive and the Google Cloud image are deleted once the new instance passes its checks, because stored images are billed. Rolling back means uploading the previous archive again.
+Threadripper keeps every verified archive with its manifest. The uploaded archive and the Google Cloud image are deleted once the new instance passes its checks, because stored images are billed. Rolling back means uploading the previous archive again, or attaching the old boot disk if the roll kept it.
 
 ## Before the Ubuntu disk is deleted
 
