@@ -72,7 +72,7 @@ place=$("$mktemp" -d /tmp/boxes.XXXXXX) || exit 125
 "$mkfifo" "$place/in" "$place/out" "$place/errors" "$place/out.seen" "$place/errors.seen" || exit 125
 pass() {
   [ "$bytes" -gt 0 ] || exec "$cat" <"$place/$1"
-  "$wc" -c <"$place/$1.seen" | { read -r seen; [ "$seen" -le "$bytes" ] || kill -USR2 "$$"; } &
+  "$wc" -c <"$place/$1.seen" | { read -r seen; case $seen in ''|*[!0-9]*) ;; *) [ "$seen" -le "$bytes" ] || kill -USR2 "$$" ;; esac; } &
   "$head" -c "$((bytes + 1))" <"$place/$1" | "$tee" "$place/$1.seen" | { "$head" -c "$bytes"; "$cat" >/dev/null; }
   wait
 }
