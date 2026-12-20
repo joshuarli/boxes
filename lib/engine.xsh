@@ -13,6 +13,7 @@ use templates
 const DATABASE = "state.sqlite"
 const MARKER = ".boxes-data"
 const KEEP_OPERATIONS_MS = 2592000000
+const MOST_ENTRIES_TO_FSYNC = 64
 # How long a job has to end by itself once asked.
 const GRACE_MS = 10000
 
@@ -486,7 +487,21 @@ proc copy_files(data: DataDirectory, source: Source, origin: Origin, claims: Lis
   }
   outcome?
   # A copy may soon be the only one, so it must be on the disk before the record says that it exists.
-  fs.sync()
+  flush_copies(data, from, before, claims)
+}
+
+# A system-wide sync also waits for what every other program has yet to write, which can take minutes. An fsync of
+# each entry does not, but costs more than one sync when there are many.
+proc flush_copies(data: DataDirectory, from: Path, entries: List[copies.Entry], claims: List[Claim]) -> Result[Unit, Error] {
+  if entries.len() * claims.len() > MOST_ENTRIES_TO_FSYNC or !copies.can_fsync(entries) { return fs.sync() }
+  for claim in claims {
+    let directory = directory_of(data, claim.subject, claim.id)
+    copies.fsync(from, entries, directory / "workspace")?
+    fs.fsync(directory)?
+    fs.fsync(directory.parent())?
+  }
+  # The first snapshot makes the directory that holds them all.
+  fs.fsync(data.path)
 }
 
 pure base_name(basis: Basis) -> Str {

@@ -28,8 +28,10 @@ test a_job_keeps_its_output_and_status {
     assert support.boxes(data, ["jobs", "wait", "box", "1"])?.code == 7
     assert support.succeed(data, ["jobs", "logs", "box", "1"])? == "out\nerr\n"
     assert support.succeed(data, ["jobs", "ls", "box"])?.starts_with("1  exited 7  sh -c ")
-    assert detach(data, ["true"])? == "2"
+    # A job is one line, whatever its command contains.
+    assert detach(data, ["true", "a\nb\u{1b}[2J"])? == "2"
     assert support.boxes(data, ["jobs", "wait", "box", "2"])?.code == 0
+    assert support.succeed(data, ["jobs", "ls", "box"])?.lines()[1] == "2  exited 0  true a b [2J"
     assert "has no job 3" in support.boxes(data, ["jobs", "logs", "box", "3"])?.stderr
   }
 }

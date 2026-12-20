@@ -41,7 +41,7 @@ Containers run on [ctrs](https://github.com/joshuarli/ctrs), the fleet's own eng
 - **The container is disposable.** The record and the files are the environment, as everywhere else. The first command that needs a container starts it, under a lock that `stop` and `rm` also take. Those two remove it. A container lost to a reboot or a crash is simply made again, so it adds no state to recover.
 - **It sees two directories of the host:** `workspace/`, at `/workspace`, and `home/`, at `/root`. That is the home directory that images are made for, so their search path already includes what rustup and similar installers put there. `home/` survives `stop` but is not copied by `fork` or `snapshot`.
 - **Commands run as the owner, never as root.** They have no capabilities and cannot gain any. Otherwise files in the workspace could belong to root, and root in a container is too close to root on the host. Boxes mounts its own `/etc/passwd` and `/etc/group`, because no image knows the owner's ID and ssh refuses an ID without a name.
-- **The image is named with its digest**, so the stored template always means the same image. The `container` template uses the image in which the fleet builds its own software. Boxes does not build one: Stuff already maintains that image for x86-64 and arm64.
+- **The image is named with its digest**, so the stored template always means the same image. The `container` template uses the image in which the fleet builds its own software. Boxes does not build one: Stuff already maintains that image for x86-64 and arm64. On both, Boxes' own setup and checks pass inside it. There is no template for the fleet's plain Alpine image: it has no Git, curl or Make, so not even a repository can be cloned in it, and nothing can be added without root.
 - **Git runs in a container too** when `rm` looks for unsaved work. Code in the environment can change the repository's configuration, and that can name programs for Git to run.
 - **Every tmux window opens inside.** tmux itself runs on the host, with the owner's configuration, so Boxes overrides the command that new windows run.
 - **The network is not separated** beyond having its own address and ports. A container reaches the internet and other containers. Whether it also reaches the host's services or the tailnet depends on the host's firewall. On Threadripper it does not.
@@ -149,6 +149,21 @@ A job is a detached tmux session that runs a small POSIX `sh` wrapper. The wrapp
 | `lost` | The session is gone and no status was written, for example after a reboot |
 
 A lost job is never restarted automatically, because Boxes cannot know whether repeating it is safe.
+
+## Agents
+
+Agents have done real fleet tasks in environments of both kinds on Threadripper, as detached jobs that outlived the connection. There are two ways, and neither needs a new command:
+
+| Environment | Where the agent runs | What it can reach |
+| --- | --- | --- |
+| Native | Inside, as a job: `boxes exec ENV --detach -- claude -p TASK` | Everything you can, including your credentials |
+| Container | On the host, with every command sent through `boxes exec` | Its commands see only the container, and no credential enters it |
+
+Running the agent itself in a container would need a model credential there. Until a proxy can hold that credential, Boxes does not offer it.
+
+For the second way, the caller has to keep the host's own tools off the workspace. Code in the container can write there, so it can plant a Git hook, a Git setting that names a program, or a symbolic link that leads elsewhere on the host. Git therefore runs through `boxes exec`, and so must anything that reads or writes files for the agent.
+
+A container has neither `usr` nor the engine's socket. Work on Boxes itself can run the offline checks there, but has to be tried against a real engine from the host. A private repository has to be cloned from the host before anything has run in the container, for the same reason that no credential is there.
 
 ## Snapshots and forks
 
