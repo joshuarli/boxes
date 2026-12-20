@@ -357,10 +357,20 @@ proc lock_file(data: DataDirectory, operation: Str) -> Path {
 # Delete the lock of an operation that has ended. One that was undone can be recorded again, with a new lock in the same
 # place, but only in an immediate transaction.
 proc remove_lock(db: SqliteDb, data: DataDirectory, operation: Str) -> Result[Unit, Error] {
-  let alone = !db.in_transaction()?
-  begin(db)? when alone
-  if open_operation(db, operation)? == null { lock_file(data, operation).remove(missing_ok: true)? }
-  db.rollback() when alone
+  let lock = lock_file(data, operation)
+  # What was refused is still in its transaction.
+  if db.in_transaction()? { return lock.remove(missing_ok: true) }
+  # The command has ended already, so do not wait. The next change deletes a file that is left.
+  let limit = integer_cell(db.query("PRAGMA busy_timeout")?.rows[0][0])?
+  let _ = db.query("PRAGMA busy_timeout = 0")?
+  let begun = db.begin(mode: .Immediate)
+  let _ = db.query(f"PRAGMA busy_timeout = {limit}")?
+  match begun {
+    Err(.Busy {..}) => { return Ok() }
+    outcome => outcome?
+  }
+  if open_operation(db, operation)? == null { lock.remove(missing_ok: true)? }
+  db.rollback()
   Ok()
 }
 
@@ -1045,8 +1055,10 @@ export proc start_job(data: DataDirectory, programs: Programs, name: Str, argv: 
     )?
     db.commit()
     if let Err(failure) = begin_job(data, programs, found, number, argv) {
+      begin(db)?
       let _ = db.execute("DELETE FROM jobs WHERE environment_id = ? AND number = ?", [found.id, number])?
       let _ = db.execute("DELETE FROM operations WHERE id = ?", [id])?
+      db.commit()
       return Err(failure)
     }
     fs.unlock(starting)?
