@@ -109,6 +109,7 @@ proc packed_image(dir: Path) -> Result[Path, Error] {
 }
 
 test an_archive_has_the_import_format_and_unpacks_to_the_same_disk {
+  if disk_archive.gnu_tar() is Err(_) { test.skip("images are packed with GNU tar, which is not here") }
   tempdir dir {
     let image = packed_image(dir)?
     let header = dir / "header"
@@ -120,6 +121,7 @@ test an_archive_has_the_import_format_and_unpacks_to_the_same_disk {
 }
 
 test an_archive_that_differs_from_its_manifest_is_refused {
+  if disk_archive.gnu_tar() is Err(_) { test.skip("images are packed with GNU tar, which is not here") }
   tempdir dir {
     let image = packed_image(dir)?
     let archive = image / disk_archive.ARCHIVE

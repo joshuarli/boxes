@@ -147,7 +147,7 @@ proc require(remote: Remote, what: Str, command: Str, limit: Duration = 60s) -> 
 proc check_boot(remote: Remote) -> Result[Unit, Error] {
   require(remote, "memory", "awk '$1 == \"MemTotal:\" { print $2 \" KiB\"; exit $2 > 1048576 }' /proc/meminfo")?
   require(remote, "no service crashed or is stopped", "! rc-status --all | grep -E 'crashed|stopped' | grep -v -E '^ *(savecache|killprocs|mount-ro) '")?
-  require(remote, "no filesystem was repaired", "! dmesg | grep -i -E 'xfs.*(recovery|corrupt|error)'")?
+  require(remote, "no filesystem was repaired", "log=$(doas dmesg); ! echo \"$log\" | grep -i -E 'xfs.*(recovery|corrupt|error)'")?
   require(remote, "the root filesystem fills the disk", "set -- $(df -k / | awk 'NR == 2 { print $2 }') $(cat /sys/class/block/sda/size) $(cat /sys/class/block/sda3/start); [ $(($1 * 2 + 250000)) -gt $(($2 - $3)) ]; echo $1 KiB")?
   require(remote, "an IPv6 address", "ip -6 address show dev eth0 scope global | awk '$1 == \"inet6\" { print $2; found = 1 } END { exit !found }'")?
   require(remote, "usr's verify.sh control-plane", f"report=$(doas env USER_NAME={USER} sh usr/host/alpine/verify.sh control-plane 2>&1) || {{ echo \"$report\"; exit 1; }}; echo \"$report\" | tail -n 1", limit: 300s)
@@ -189,7 +189,7 @@ proc qualify(work: Path, disk: Path, iso: Path, share: Path, ssh: Path, key: Pat
   let _ = answered_boot(remote, first)?
   print --flush f"ok    the second boot answers with the same host key after {(time.monotonic()? - rebooted) / 1000000} ms"
   check_boot(remote)?
-  require(remote, "the second boot mounts the data disk", f"mountpoint -q {DATA}; doas touch {DATA}/file")?
+  require(remote, "the second boot mounts the data disk", f"mountpoint -q {DATA}; doas chown {USER}:{USER} {DATA}; touch {DATA}/file")?
 
   vm.qmp_run(work / "qmp.sock", [.QmpExecute("system_powerdown", "{}", vm.QmpMutation)], 10000)?
   let status = vm.wait_exit(booted.running, seconds_from(time.monotonic()?, 90))?

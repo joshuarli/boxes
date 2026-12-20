@@ -72,7 +72,8 @@ export proc private_key_offsets(disk: Path) -> Result[List[Int], Error] {
   Ok(found)
 }
 
-proc gnu_tar() -> Result[Path, Error] {
+## The host's tar, if it can write the format that Google Cloud imports.
+export proc gnu_tar() -> Result[Path, Error] {
   let tar = process.which("tar")?
   let version = run.capture --text $tar --version
   if "GNU tar" not in version.stdout { return Err(ImageError.Failed(f"{tar} is not GNU tar, which the import format needs")) }
