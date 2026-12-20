@@ -80,12 +80,3 @@ Next: 27
 - **Fix with:** none
 - **Effort:** S
 
-### BOX-25 · P4 · Drop the workarounds for usr's disk builder
-
-- **Area:** Infrastructure / image
-- **Where:** image/image.xsh (checkout_usr, places); image/guests.xsh (examine); ~/usr host/alpine/disk.sh
-- **Problem:** Image building works around four things in usr's builder. It writes `.work/` into its own checkout and then refuses to run because of it. It cannot be given a short directory for QEMU's sockets. Its seal leaves /var/log/messages behind, which syslog writes again during shutdown, and does not give freed blocks back, so deleted host keys stay readable in the raw disk. The last two affect every disk usr builds.
-- **Recommendation:** Fix these in usr, the seal first, then move USR_REVISION and delete the workarounds. Keep the examination here, because it checks the result from outside.
-- **Fix with:** none
-- **Effort:** S
-

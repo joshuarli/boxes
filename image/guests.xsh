@@ -1,8 +1,9 @@
-##! Examine and qualify an image in virtual machines. usr's host/alpine/vm/module.sh runs this, with usr's `guest` module and Buildlib's `vm` on the module path.
+##! Examine and qualify an image in virtual machines. usr's host/alpine/vm/module.sh runs this, with usr's `guest` and `sealed` modules and Buildlib's `vm` on the module path.
 ##! Usage: guests.xsh complete WORK DISK ISO SHARE | guests.xsh qualify WORK DISK ISO SHARE SSH KEY
 
 use vmlib.vm
 use guest
+use sealed
 use vm_qemu
 
 error GuestsError = Failed(message: Str)
@@ -13,6 +14,7 @@ type Service = {name: Str, url: Str}
 
 const USER = "josh"
 const ROOT = "/dev/sda3"
+const BOOT = "/dev/sda1"
 const GROWN_DISK = "10G"
 const DATA = "/var/lib/boxes"
 const SERVICES = [
@@ -65,18 +67,31 @@ proc boot_installer(work: Path, drive: Str, iso: Path, share: Path) -> Result[Bo
   Ok(Booted(rig:, running:))
 }
 
-# Put boxes on the disk, then seal and inspect it. Deleted files stay readable in a raw disk until their space is
-# given back.
+# Put boxes on the disk, then seal and examine it again, since this machine's firmware and the change itself write to it.
 proc complete(work: Path, disk: Path, iso: Path, share: Path) -> Result[Unit, Error] {
   let booted = boot_installer(work, f"file={vm.qemu_option_value(disk.display())},format=raw,discard=unmap,detect-zeroes=unmap", iso, share)?
   let rig = booted.rig
   errdefer { let _ = vm.stop(booted.running) }
-  guest.must(rig, f"mount {ROOT} /mnt && tar -x -f /media/share/boxes.tar -C /mnt && find /mnt/var/log -type f -delete && fstrim /mnt && umount /mnt")?
-  guest.must(rig, "blkdiscard -o 4096 /dev/sda2")?
-  guest.must(rig, f"mount -o ro {ROOT} /mnt")?
-  guest.must(rig, "/media/share/xsh /media/share/inspect.xsh -- /mnt /media/share/boxes.pub", 600000)?
-  guest.must(rig, "umount /mnt")?
-  guest.poweroff(rig, booted.running)
+  for command in [
+    f"mount {ROOT} /mnt && mount -t vfat {BOOT} /mnt/boot/efi",
+    "tar -x -f /media/share/boxes.tar -C /mnt",
+    "/media/share/xsh /media/share/seal.xsh -- erase /mnt",
+    # A file's blocks are certain to be free only after its filesystem is unmounted.
+    "umount /mnt/boot/efi /mnt",
+    f"mount {ROOT} /mnt && mount -t vfat {BOOT} /mnt/boot/efi",
+    "fstrim /mnt && fstrim /mnt/boot/efi",
+    "umount /mnt/boot/efi /mnt",
+    f"mount -o ro {ROOT} /mnt && mount -t vfat -o ro {BOOT} /mnt/boot/efi",
+    "/media/share/xsh /media/share/seal.xsh -- examine /mnt",
+    # One public key may log in, and only as the user.
+    f"cmp /media/share/boxes.pub /mnt/home/{USER}/.ssh/authorized_keys && [ ! -s /mnt/root/.ssh/authorized_keys ]",
+    "umount /mnt/boot/efi /mnt",
+  ] { guest.must(rig, command, 600000)? }
+  guest.poweroff(rig, booted.running)?
+  sealed.clear_unused(disk)?
+  let left = sealed.scan(disk, [])?
+  if !left.is_empty() { return Err(failed(f"the raw disk still holds {[f"{found.what} at byte {found.at}" for found in left].join(", ")}")) }
+  Ok()
 }
 
 # The private half of the image's own key is not on this machine, so the overlay authorizes one more.

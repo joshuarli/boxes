@@ -1,87 +1,8 @@
 use bundle
-use contents
 use disk_archive
 use support
 
 const PUBLIC_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFake boxes"
-
-proc put(root: Path, name: Str, text: Str) -> Result[Unit, Error] {
-  let file = root / name
-  file.parent().mkdir(parents: true)?
-  file.write(text)
-}
-
-# A root filesystem as a finished image should have it.
-proc sealed_root(dir: Path) -> Result[Path, Error] {
-  let root = dir / "root"
-  put(root, "etc/passwd", "root:x:0:0:root:/root:/bin/sh\njosh:x:1000:1000::/home/josh:/bin/sh\n")?
-  put(root, "etc/shadow", "root:*:20000:0:::::\nbin:!::0:::::\njosh:*:20000:0:99999:7:::\n")?
-  put(root, "home/josh/.ssh/authorized_keys", PUBLIC_KEY + "\n")?
-  put(root, "usr/bin/ssh-keygen", "\0-----BEGIN OPENSSH PRIVATE KEY-----\n")?
-  put(root, "usr/share/doc/keys", "a key starts with -----BEGIN OPENSSH PRIVATE KEY----- and ends\n")?
-  for empty in ["var/log", "var/lib/dhcpcd", "etc/ssh"] { (root / empty).mkdir(parents: true)? }
-  Ok(root)
-}
-
-# The private half of a key made for this test, in OpenSSH's armor.
-proc private_key(dir: Path) -> Result[Str, Error] {
-  let keygen = p".tools/bin/ssh".resolve()?.parent() / "ssh-keygen"
-  let file = dir / "made"
-  run $keygen -q -t ed25519 -N "" -f $file
-  file.read_text()
-}
-
-test a_sealed_image_has_no_findings {
-  tempdir dir {
-    assert contents.findings(sealed_root(dir)?, PUBLIC_KEY)? == []
-  }
-}
-
-test everything_unique_or_secret_is_found {
-  tempdir dir {
-    let root = sealed_root(dir)?
-    put(root, "etc/machine-id", "0123456789abcdef0123456789abcdef\n")?
-    put(root, "etc/ssh/ssh_host_ed25519_key.pub", PUBLIC_KEY)?
-    put(root, "etc/shadow", "root:!$6$salt$hash:20000:0:::::\njosh::20000:0:99999:7:::\n")?
-    put(root, "home/josh/.ssh/github", private_key(dir)?)?
-    put(root, "root/.ssh/authorized_keys", PUBLIC_KEY)?
-    put(root, "var/lib/dhcpcd/duid", "00:01")?
-    put(root, "var/lib/seedrng/seed.credit", "seed")?
-    put(root, "var/lib/tailscale/tailscaled.state", "{}")?
-    put(root, "var/log/chrony/measurements.log", "")?
-    assert contents.findings(root, PUBLIC_KEY)? == [
-      "machine state etc/machine-id",
-      "machine state var/lib/seedrng/seed.credit",
-      "machine state var/lib/tailscale/tailscaled.state",
-      "machine state var/lib/dhcpcd/duid",
-      "host key etc/ssh/ssh_host_ed25519_key.pub",
-      "log var/log/chrony/measurements.log",
-      "password of root in etc/shadow",
-      "password of josh in etc/shadow",
-      "private key home/josh/.ssh/github",
-      "unexpected keys in root/.ssh/authorized_keys",
-    ]
-  }
-}
-
-test another_key_that_may_log_in_is_found {
-  tempdir dir {
-    let root = sealed_root(dir)?
-    put(root, "home/josh/.ssh/authorized_keys", f"{PUBLIC_KEY}\nssh-ed25519 AAAAother other\n")?
-    assert contents.findings(root, PUBLIC_KEY)? == ["unexpected keys in home/josh/.ssh/authorized_keys"]
-  }
-}
-
-test a_deleted_private_key_is_found_across_a_read_boundary {
-  tempdir dir {
-    let disk = dir / "disk.raw"
-    let words = "-----BEGIN OPENSSH PRIVATE KEY-----\n"
-    var zeros = b"\0"
-    while zeros.len() < 4194304 { zeros = bytes.concat([zeros, zeros]) }
-    disk.write(bytes.concat([zeros.slice(20), bytes.from_text(private_key(dir)?), bytes.from_text(words)]))?
-    assert disk_archive.private_key_offsets(disk)? == [4194304 - 20]
-  }
-}
 
 test the_finishing_script_takes_exactly_one_public_key {
   let script = disk_archive.finishing_script("key='@AUTHORIZED_KEY@'\n", PUBLIC_KEY + "\n")?
