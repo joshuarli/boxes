@@ -11,6 +11,6 @@ Run `make setup` once, then:
 | `make infra-plan` | Previews infrastructure changes and saves the plan; changes nothing in Google Cloud |
 | `make infra-apply` | Shows the plan saved by `infra-plan`, asks, then applies exactly that |
 
-Only the `infra` commands and the first `make setup` use the network.
+Only the `infra` commands and the first `make setup` use the network. The tests keep their temporary files in `~/.s/boxes`, because tmux needs short socket paths.
 
 The `lint` and `test` workflows run the same commands. GitHub does not run hosted jobs for this account's private repositories, so a failed job there may never have started. Record a local `make check` in the pull request, on Linux as well as macOS.

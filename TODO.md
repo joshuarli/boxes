@@ -1,5 +1,5 @@
 Prefix: BOX
-Next: 24
+Next: 25
 
 # TODO
 
@@ -42,14 +42,15 @@ Next: 24
 - **Fix with:** make-it-fast
 - **Effort:** M
 
-### BOX-20 · P2 · Run a coding agent inside an environment
+### BOX-24 · P2 · Let usr run a swarm over forks
 
 - **Area:** Core product / agents
-- **Where:** templates/; docs/rfc/BOX-5-lifecycle.md; ~/usr
-- **Problem:** No agent has worked in an environment yet. An agent in a container gets none of the machine's configuration or credentials, and nobody has tried what it then lacks.
-- **Recommendation:** Do one real fleet task with a usr agent in a native environment, then one in a container, both as detached jobs on Threadripper. Record what was missing, and fix that before designing `usr swarm --boxes`. Never copy a credential into an environment silently.
+- **Where:** ~/usr tools/agent-run, tools/session; docs/rfc/BOX-5-lifecycle.md
+- **Problem:** Agents have done real tasks in native and container environments, but each was started by hand. `usr swarm --boxes ENV` does not exist. An agent that works for a container from the host also still has file tools and a Git that act on the host, where code from the container can mislead them.
+- **Recommendation:** Design it in usr, which owns agent execution: fork ENV once for each task with `boxes fork --count`, start each agent as a job, then collect each branch and status. Native environments first, because they need nothing new. For containers, first give the agent file and Git tools that go through `boxes exec`, and prove it with a planted Git hook and a planted symbolic link. Ask the agent for streamed output, so that its log shows progress.
 - **Fix with:** none
 - **Effort:** M
+- **Design:** docs/rfc/BOX-5-lifecycle.md
 
 ### BOX-10 · P3 · Turn Secure Boot back on
 

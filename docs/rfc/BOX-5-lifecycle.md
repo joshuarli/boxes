@@ -150,6 +150,21 @@ A job is a detached tmux session that runs a small POSIX `sh` wrapper. The wrapp
 
 A lost job is never restarted automatically, because Boxes cannot know whether repeating it is safe.
 
+## Agents
+
+Agents have done real fleet tasks in environments of both kinds on Threadripper, as detached jobs that outlived the connection. There are two ways, and neither needs a new command:
+
+| Environment | Where the agent runs | What it can reach |
+| --- | --- | --- |
+| Native | Inside, as a job: `boxes exec ENV --detach -- claude -p TASK` | Everything you can, including your credentials |
+| Container | On the host, with every command sent through `boxes exec` | Its commands see only the container, and no credential enters it |
+
+Running the agent itself in a container would need a model credential there. Until a proxy can hold that credential, Boxes does not offer it.
+
+For the second way, the caller has to keep the host's own tools off the workspace. Code in the container can write there, so it can plant a Git hook, a Git setting that names a program, or a symbolic link that leads elsewhere on the host. Git therefore runs through `boxes exec`, and so must anything that reads or writes files for the agent.
+
+A container has neither `usr` nor the engine's socket. Work on Boxes itself can run the offline checks there, but has to be tried against a real engine from the host. A private repository has to be cloned from the host before anything has run in the container, for the same reason that no credential is there.
+
 ## Snapshots and forks
 
 A fork is an independent environment with a copy of another's files. Both commands make the same promise: **the copy shows the workspace at one moment.** Each backend must deliver that or refuse.
