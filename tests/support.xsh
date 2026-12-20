@@ -110,7 +110,7 @@ case $verb in
       if [ -e "$state/racing" ]; then
         rm "$state/racing"
         mkdir "$state/up/$name-late"
-        if command -v setsid >/dev/null; then setsid sleep 300 </dev/null >/dev/null 2>&1 & else set -m; sleep 300 </dev/null >/dev/null 2>&1 & fi
+        if command -v setsid >/dev/null; then setsid sleep 300 </dev/null >/dev/null 2>&1 & else set -m; sleep 300 </dev/null >/dev/null 2>&1 & set +m; fi
         echo $! >"$state/up/$name-late/pids"
         echo $! >"$state/late"
       fi
@@ -139,8 +139,9 @@ case $verb in
     cd "$workspace" || exit 1
     exec 3<&0
     if command -v setsid >/dev/null; then set -- setsid "$entry" "$@"; else set -m; set -- "$entry" "$@"; fi
-    (inside "$@") <&3 3<&- &
+    (set +m; inside "$@") <&3 3<&- &
     leader=$!
+    set +m
     echo "$leader" >>"$up/pids"
     trap 'kill -HUP "$leader"' HUP
     trap 'kill -INT "$leader"' INT
@@ -167,9 +168,11 @@ case $verb in
     cd "$(cat "$up/workspace")" || exit 1
     [ -z "$terminal" ] || inside "$@"
     # Give it a process group of its own, as a container does. macOS has no setsid, and BusyBox's set -m needs a terminal.
+    # Only that group: with job control on in the subshell, its own jobs race to change their groups and say so on stderr.
     if command -v setsid >/dev/null; then set -- setsid "$@"; else set -m; fi
     exec 3<&0
-    inside "$@" <&3 3<&- &
+    (set +m; inside "$@") <&3 3<&- &
+    set +m
     echo $! >>"$up/pids"
     wait $! ;;
   *) echo "unexpected: $verb" >&2; exit 1 ;;
