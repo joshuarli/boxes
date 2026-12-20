@@ -66,6 +66,18 @@ test following_a_log_ends_with_the_job {
   }
 }
 
+test following_a_log_ends_when_nobody_reads_it {
+  tempdir dir {
+    let data = make(dir)?
+    let number = detach(data, ["sh", "-c", "echo ready; sleep 300"])?
+    let entry = fs.cwd()? / "bin/boxes"
+    let began = time.now()
+    let first = env ({BOXES_DATA: data}) { run.text sh -c r""""$0" jobs logs box "$1" -f | head -n 1""" $entry $number }?
+    assert first == "ready\n" and time.now() - began < 10000
+    let _ = support.succeed(data, ["stop", "box"])?
+  }
+}
+
 test a_terminated_command_reports_the_signal {
   tempdir dir {
     let data = make(dir)?
@@ -89,7 +101,10 @@ test kill_ends_the_whole_job_and_says_so {
     let _ = support.succeed(data, ["jobs", "kill", "box", number])?
     assert support.succeed(data, ["jobs", "ls", "box"])?.starts_with("1  killed 143  ")
     disappears(child)?
-    assert "is not running" in support.boxes(data, ["jobs", "kill", "box", number])?.stderr
+    let _ = support.succeed(data, ["jobs", "kill", "box", number])?
+    let ended = detach(data, ["true"])?
+    assert support.boxes(data, ["jobs", "wait", "box", ended])?.code == 0
+    assert "is not running" in support.boxes(data, ["jobs", "kill", "box", ended])?.stderr
   }
 }
 

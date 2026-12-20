@@ -9,6 +9,7 @@ Read the [charter](docs/charter.md) before design decisions and the [roadmap](do
 - `lib/engine.xsh`: environments, and the operations that change them and recover from interruption.
 - `lib/sessions.xsh`: the tmux servers that jobs and interactive sessions run in.
 - `lib/copies.xsh`: copying a workspace, and noticing that it changed meanwhile.
+- `lib/remote.xsh`: running boxes on another machine over SSH.
 - `templates/`: one file for each way to make an environment.
 - `tools/setup.xsh`, `tools/tasks.xsh`: toolchain setup and the repository's tasks, run by Buildlib.
 - `bootstrap/`: Buildlib's task entry, copied verbatim, and its lock. Never edit either by hand.

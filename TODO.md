@@ -1,14 +1,14 @@
 Prefix: BOX
-Next: 17
+Next: 19
 
 # TODO
 
-### BOX-16 · P1 · Use environments on another machine
+### BOX-17 · P2 · Run environments in containers
 
 - **Area:** CLI / lifecycle
-- **Where:** bin/boxes.xsh; lib/options.xsh; docs/rfc/BOX-5-lifecycle.md
-- **Problem:** Every command works only on the machine it runs on. Reaching a worker's environments means logging in and running boxes there by hand.
-- **Recommendation:** Deliver step 4 of the RFC against Threadripper, which needs no change to the control host: the same commands over the pinned SSH, client operation IDs so that a retry after a lost connection does not act twice, and forward. Test by dropping the connection at each step.
+- **Where:** lib/engine.xsh; templates/; docs/rfc/BOX-5-lifecycle.md
+- **Problem:** The only isolation class is native, so every environment can read the owner's files and shares the host's packages and ports.
+- **Recommendation:** Deliver the container half of step 5 of the RFC on Threadripper. First choose the runtime from what the fleet already owns, starting with ctrs, and record the choice in the RFC. Then make a container template, run exec, jobs and connect inside it, copy its workspace, and forward to its ports. Test that a host without the runtime refuses the template.
 - **Fix with:** none
 - **Effort:** L
 
@@ -79,6 +79,15 @@ Next: 17
 - **Recommendation:** Find a second consumer, since Buildlib adds an abstraction only when two need it. Then move fetch, extract and link into a Buildlib module and leave only the tool list here.
 - **Fix with:** none
 - **Effort:** M
+
+### BOX-18 · P3 · End a host's log followers when the client disappears
+
+- **Area:** CLI / remote
+- **Where:** bin/boxes.xsh pause; lib/remote.xsh
+- **Problem:** Tailscale's SSH server keeps a command's output pipe open after the client is gone, so jobs logs -f and jobs wait on the host poll until the job ends. Each uses about 16 MiB, which matters on the 1 GiB control host.
+- **Recommendation:** Let the client ask for a bounded wait and ask again, so an abandoned one ends by itself within a minute. Check first whether a newer Tailscale closes the pipe.
+- **Fix with:** none
+- **Effort:** S
 
 ### BOX-7 · P4 · Run gcloud on the owned CPython
 

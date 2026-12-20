@@ -33,7 +33,7 @@ test infra_refuses_bad_usage_before_it_needs_credentials {
 }
 
 test doctor_json_is_one_document {
-  let out = boxes(["doctor", "--local", "--json"])?
+  let out = boxes(["doctor", "--json"])?
   assert out.code == 0 and out.stderr == ""
   let report = json.decode(out.stdout)?.require(Summary)?
   assert report.schema == 1 and report.ok

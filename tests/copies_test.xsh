@@ -93,7 +93,7 @@ test ctrl_c_undoes_a_fork_at_once_unless_it_is_complete {
     tempdir dir {
       let data = make(dir)?
       fill(data, "mkdir locked; echo work >locked/file; chmod 500 locked")?
-      support.signalled_after("fork", data, step, "INT")?
+      support.signalled_after("fork", data, step, "INT", engine.new_id()?)?
       let expected = if step == "committed" { 7 } else { 1 }
       assert support.names(data / "environments")?.len() == expected and support.names(data / "locks")? == []
       assert support.succeed(data, ["ls"])?.lines().len() == expected
@@ -200,7 +200,7 @@ test a_copy_is_dropped_when_its_source_goes_before_it_is_recorded {
     let root = fs.cwd()?
     let programs = engine.Programs(git: root / ".tools/bin/git", tmux: root / ".tools/bin/tmux")
     let directory = engine.DataDirectory(path: data, explicit: true)
-    let outcome = env ({BOXES_DATA: data}) { engine.fork(directory, "box", engine.Numbered(2), true, programs, remove_source) }?
+    let outcome = env ({BOXES_DATA: data}) { engine.fork(directory, "box", engine.Numbered(2), true, programs, engine.new_id()?, remove_source) }?
     match outcome {
       Err(failure) => { assert "there is no environment box" in failure.message }
       Ok(_) => { test.fail("the fork was recorded") }

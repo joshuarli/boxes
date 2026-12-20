@@ -68,10 +68,10 @@ boxes rm ENV
 - **`exec` on a stopped environment fails** and names `boxes start`.
 - **`stop`** ends jobs and the session, not commands that `exec` runs in the foreground: Boxes keeps no record of those.
 - **`connect`** attaches to the environment's tmux session, with your own tmux configuration. Losing the connection leaves the session running.
-- **`forward`** is an SSH tunnel in the foreground, bound to loopback. It stores nothing.
+- **`forward`** is an SSH tunnel in the foreground, bound to loopback. It stores nothing. It needs `--host`, because a port on this machine needs no tunnel.
 - **`rm` refuses** unless every change in the workspace is committed and pushed, or `--discard` is given. It also refuses while a job or the session runs. Snapshots survive it.
 
-Over SSH, status 255 can mean a lost connection or a command that returned 255. Use a detached job when the result matters.
+Over SSH, `exec`, `connect` and `jobs logs` use the connection directly and are not repeated when it drops. Their status 255 can mean a lost connection or a command that returned 255. Use a detached job when the result matters. From a terminal, Ctrl-C reaches the remote command. Without one, `exec` goes on running on the host after the client is gone.
 
 ## Where state lives
 
@@ -84,7 +84,7 @@ snapshots/ID/
 locks/  tmux/                 a lock per open operation, a socket per running job or session
 ```
 
-The record and the files it describes are on the same disk, so they cannot be separated. A client holds no state: it runs the same `boxes` command on the host over SSH. With several hosts, each is the authority for its own environments, and `ls` asks each one.
+The record and the files it describes are on the same disk, so they cannot be separated. A client holds no state: `boxes --host HOST` runs the same command on the host over SSH, with the host's own copy of boxes. With several hosts, each is the authority for its own environments, and every command names one.
 
 Directories are named by ID. **The database row is what makes an environment exist**; a directory without a finished operation is leftover work to clean up.
 
@@ -110,7 +110,18 @@ The next command that changes the same environment or snapshot first settles any
 | `stop` | Finish | Some jobs may already have ended. Ending the rest is what was asked |
 | `start`, `suspend` | Ask the backend what is true and record it | The process may have died after the effect. The native `start` only changes the record, so it needs no recovery |
 
-The client chooses the operation ID and sends it with the command. If the connection drops before the answer arrives, retrying with the same ID returns the recorded result instead of acting twice.
+The client chooses the operation ID and sends it with the command as `--operation ID`. If the connection drops before the answer arrives, the client sends the same command again with the same ID, twice at most:
+
+| The host finds | It |
+| --- | --- |
+| No such operation, or one that was undone | Carries the command out |
+| An operation still running | Waits for it, then answers with its result |
+| An operation that a dead process left | Finishes or undoes it, as above |
+| A finished operation | Answers with the recorded result |
+
+The answer is marked at its start and end, so a cut one is never taken for a whole one. If the connection stays down, the client prints the command that fetches the result later. If it never logged in to the host, it says so and does not try again, because nothing can have happened. The host records an operation under an ID made from the client's and the whole command, so an ID reused for another command by mistake never makes that command do nothing.
+
+A detached job is recorded just before it starts. If the machine stops in between, repeating the command returns that job, which is then `lost`.
 
 ## Jobs
 
@@ -148,7 +159,7 @@ A fork is an independent environment with a copy of another's files. Both comman
 1. **Native files, on this machine:** `new`, `ls`, `inspect`, `exec`, `rm`, operations and recovery. Done.
 2. **Jobs:** `exec --detach`, `jobs`, `stop`, `start`, `connect`. Done.
 3. **Copies:** `snapshot` and `fork`. Done.
-4. **Remote:** the same commands over SSH, with client operation IDs, and `forward`.
+4. **Remote:** the same commands over SSH, with client operation IDs, and `forward`. Done, and tried against Threadripper.
 5. **Container and VM backends.**
 
 Steps 1 to 3 need no Google Cloud resource. Step 1 was accepted on these tests:
