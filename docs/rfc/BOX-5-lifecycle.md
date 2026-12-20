@@ -175,7 +175,8 @@ A fork is an independent environment with a copy of another's files. Both comman
 | Container | The same, on the container's workspace | The same, or any command runs in the container |
 | VM | Disk overlay, taken while the guest is stopped or its filesystem is frozen | The guest cannot freeze its filesystem |
 
-- **Copies are cheap or explicit.** If the filesystem cannot clone, the command fails and suggests `--full-copy`. XFS with reflink and APFS can clone. Threadripper's ext4 root cannot.
+- **Copies are cheap or explicit.** If the filesystem cannot clone, the command fails and suggests `--full-copy`. XFS with reflink and APFS can clone. Threadripper's ext4 root cannot. On XFS, six clones of a 2 GB workspace took 13 s and 150 MB; six full copies took up to 4 minutes and 15 GB.
+- **A VM fork is a QCOW2 overlay.** Six overlays over one 755 MB disk were made in under 0.3 s and held 20 MB after booting. Six copies took 21 to 28 s and 4.5 GB, then booted no faster and used as much memory. Overlays need no filesystem that can clone, but the disk below must never change or go while one exists. Each fork of a disk that has booted starts with the same machine ID and host keys, so giving it new ones is the VM backend's work.
 - **`--count 6` is one operation.** All six appear, or none do. They are named after the source and numbered, skipping names in use.
 - **The source stays usable.** A copy does not claim its source. Before recording the copies, it checks again that the source exists, is idle and has not changed. An interrupted copy therefore never blocks its source.
 - **Not everything is copied.** A copy keeps permissions, modification times and symbolic links. It drops extended attributes and sockets, and turns hard links into separate files. Absolute paths, in files or links, still lead to the original workspace, except in a container, where the path is always `/workspace`.

@@ -11,6 +11,26 @@ Run `make setup` once, then:
 | `make infra-plan` | Previews infrastructure changes and saves the plan; changes nothing in Google Cloud |
 | `make infra-apply` | Shows the plan saved by `infra-plan`, asks, then applies exactly that |
 
-Only the `infra` commands and the first `make setup` use the network. The tests keep their temporary files in `~/.s/boxes`, because tmux needs short socket paths.
+Only the `infra` and `image` commands and the first `make setup` use the network. The tests keep their temporary files in `~/.s/boxes`, because tmux needs short socket paths.
 
 The `lint` and `test` workflows run the same commands. GitHub does not run hosted jobs for this account's private repositories, so a failed job there may never have started. Record a local `make check` in the pull request, on Linux as well as macOS.
+
+## The control host's image
+
+These commands need Linux with KVM, QEMU 10 or later with its UEFI firmware, and GNU tar. They change nothing in Google Cloud.
+
+| Command | Does |
+| --- | --- |
+| `make image` | Builds the disk from `image/packages.lock`, checks it and exports it for import |
+| `make image-qualify` | Starts the newest exported image in QEMU and checks it, over IPv6-only internet |
+| `make image-lock` | Resolves Alpine edge as it is now, rewrites the lock and prints what changed |
+
+[usr](https://github.com/joshuarli/usr)'s `host/alpine/disk.sh` installs, provisions and seals the disk. `image/image.xsh` pins the revision of usr that it uses, and `image/finish.sh` adds what only Google Cloud needs. `image/bundle.xsh` puts this repository's last commit of boxes in `/opt/boxes`, with the pinned programs it runs on a host; `/usr/local/bin/boxes` starts it with the data disk as its data directory. The [design](rfc/BOX-1-alpine-image.md) says why.
+
+Everything large stays in `~/alpine`: the packages in `store`, and each image in a directory of `images` named by the time it was built, with `disk.tar.gz` and its `manifest.json`. Keep the store, because Alpine deletes old packages. After a failure, the files and logs stay in the `images/.work.*` directory that the command names; delete it when you are done.
+
+The build fails if the finished disk holds a host key, a private key, a machine ID, a random seed, Tailscale or DHCP state, a password hash or a log, or lets any key but `infra/boxes.pub` log in. To decide that, it mounts the disk read-only in another virtual machine and also searches the raw disk for deleted private keys.
+
+The private half of `infra/boxes.pub` is on another machine, so qualification adds a throwaway public key to its copy of the disk before the first boot. Everything else is the exported archive. QEMU's user network assigns IPv6 addresses only by router advertisement, so qualification does not exercise DHCPv6, which Google Cloud requires. It also cannot show that the image takes Google's IPv4 lease, whose gateway is outside the leased `/32`, or the network's MTU. Try an image on a throwaway instance before it replaces the host: no account has a password, so without a network nobody can log in, not even on the serial console.
+
+The disk starts by UEFI only. The Google Cloud image made from it needs the guest OS feature `UEFI_COMPATIBLE`. Its data disk is found by the label `boxes-data` and mounted at `/var/lib/boxes`; without one, the host starts and nothing can be written there. A new data disk belongs to root and is not yet a data directory: once it is mounted for the first time, run `doas chown josh:josh /var/lib/boxes` and `touch /var/lib/boxes/.boxes-data`.
