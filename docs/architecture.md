@@ -4,7 +4,7 @@
 
 The control host is a Google Cloud `e2-micro`: 1 GiB of memory, a fraction of a CPU and no nested virtualization. It coordinates and runs small sessions. It does not build.
 
-- **Client to host:** OpenSSH over Tailscale. Boxes uses its pinned `ssh` and ignores the personal `ssh_config`, so behavior does not depend on the machine it runs from. `boxes --host HOST` runs the host's own boxes: the one on its `PATH`, or else `~/repos/boxes/bin/boxes`. Both ends must be recent enough to know the same commands; nothing checks their versions.
+- **Client to host:** OpenSSH over Tailscale. Boxes uses its pinned `ssh` and ignores the personal `ssh_config`, so behavior does not depend on the machine it runs from. `boxes --host HOST` runs the host's own boxes: the one on its `PATH`, or else `~/repos/boxes/bin/boxes`. Both ends must have the same version: the client sends its own, and a host with another refuses and does nothing.
 - **Sessions and jobs:** tmux on the host, pinned like every other tool, so both outlive the connection. Each has a server of its own that ends with it.
 - **Containers:** the [ctrs](https://github.com/joshuarli/ctrs) engine that the host already runs. Whoever can use its socket is in effect root on that host.
 - **Heavy work:** goes straight from the client to a worker such as Threadripper. The control host never relays bulk data, because free outbound traffic is 1 GB a month.

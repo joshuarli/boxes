@@ -50,11 +50,15 @@ export enum Request {
 }
 
 ## What a command line asks for, and where. An empty `host` is this machine. `operation` is empty unless given.
-export type Invocation = {host: Str, operation: Str, words: List[Str], request: Request}
+## `client` is the version of the boxes that sent the command from another machine, or empty.
+export type Invocation = {host: Str, operation: Str, client: Str, words: List[Str], request: Request}
 
 ## How a command reaches another machine: it stays on this one, gets this terminal's input and output, can be
 ## repeated freely, or can be repeated only with the operation ID it was first sent with.
 export enum Transport { Stays, Attached, Repeatable, Recorded }
+
+# The options that go before a command, and what each one needs.
+const GLOBAL: Map[Str] = {"--host": "HOST", "--operation": "ID", "--client": "VERSION"}
 
 type Words = {operands: List[Str], flags: Map[Str], trailing: List[Str]}
 
@@ -244,6 +248,7 @@ export pure reference() -> Str {
     "                 (default: $BOXES_HOST, or this machine). Your ssh_config is not read.",
     "  --operation ID for a command that changes something: 16 hexadecimal digits that you choose. Repeating",
     "                 the same command with the same ID returns its first result instead of acting twice.",
+    "  --client VERSION what --host sends: the command is refused unless this boxes has the same version",
     "",
     "Commands:",
   ]
@@ -435,11 +440,12 @@ pure only_explains(request: Request) -> Bool {
 export pure parse_invocation(args: List[Str], default_host: Str) -> Invocation {
   var host = default_host
   var operation = ""
+  var client = ""
   var i = 0
   var problem = ""
   while i < args.len() and problem == "" {
     let flag = args[i].split("=")[0]
-    if flag not in ["--host", "--operation"] { break }
+    if flag not in GLOBAL { break }
     var value = ""
     if flag == args[i] {
       i += 1
@@ -448,8 +454,12 @@ export pure parse_invocation(args: List[Str], default_host: Str) -> Invocation {
       value = args[i].byte_slice(flag.byte_len() + 1)
     }
     i += 1
-    if value == "" { problem = f"{flag} needs {if flag == "--host" { "HOST" } else { "ID" }}" }
-    if flag == "--host" { host = value } else { operation = value }
+    if value == "" { problem = f"{flag} needs {GLOBAL[flag]}" }
+    match flag {
+      "--host" => { host = value }
+      "--operation" => { operation = value }
+      else => { client = value }
+    }
   }
   let words = if i < args.len() { args[i..] } else { [] }
   var request = parse_request(words)
@@ -463,5 +473,5 @@ export pure parse_invocation(args: List[Str], default_host: Str) -> Invocation {
   }
   if problem == "" and request is Forward(_) and host == "" { problem = "forward needs --host HOST; on this machine, use the port directly" }
   if problem != "" { request = Misuse(problem) }
-  Invocation(host:, operation:, words:, request:)
+  Invocation(host:, operation:, client:, words:, request:)
 }

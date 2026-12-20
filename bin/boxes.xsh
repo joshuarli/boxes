@@ -7,7 +7,8 @@ use options
 use remote
 use templates
 
-const VERSION = "0.1.0"
+# Two machines work together only with the same version, so raise it whenever what one sends the other changes.
+const VERSION = "0.2.0"
 const SCHEMA = 1
 # The status env, nohup and container runtimes use for their own failure, as opposed to the command's.
 const EXEC_FAILED = 125
@@ -64,7 +65,7 @@ proc pinned_ssh() -> Result[Path, Error] {
 }
 
 proc run_doctor(as_json: Bool) -> Result[Int, Error] {
-  let report = doctor.examine(pinned_ssh()?, invocation.host)
+  let report = doctor.examine(pinned_ssh()?, invocation.host, f"boxes {VERSION}")
   if as_json {
     print (json.encode(report)?)
   } else {
@@ -277,7 +278,7 @@ proc run_snapshot_remove(name: Str) -> Result[Int, Error] {
 }
 
 proc run_forward(selected: options.ForwardOptions) -> Result[Int, Error] {
-  let answer = remote.call(pinned_ssh()?, invocation.host, ["inspect", selected.name, "--json"])?
+  let answer = remote.call(pinned_ssh()?, invocation.host, ["--client", VERSION, "inspect", selected.name, "--json"])?
   if answer.status != 0 { return Ok(relay(answer)) }
   let found = json.decode(answer.stdout)?.require(Reachable)?
   if found.state != engine.Active {
@@ -303,9 +304,9 @@ pure repeated_by_hand() -> Str {
 # Run the command on the host that the invocation names.
 proc run_there() -> Result[Int, Error] {
   if transport == options.Attached {
-    return Ok(start(remote.attached(pinned_ssh()?, invocation.host, invocation.words, unix.isatty(0) and unix.isatty(1))))
+    return Ok(start(remote.attached(pinned_ssh()?, invocation.host, ["--client", VERSION] + invocation.words, unix.isatty(0) and unix.isatty(1))))
   }
-  let words = if transport == options.Recorded { ["--operation", operation] + invocation.words } else { invocation.words }
+  let words = ["--client", VERSION] + (if transport == options.Recorded { ["--operation", operation] } else { [] }) + invocation.words
   match remote.call(pinned_ssh()?, invocation.host, words) {
     Ok(answer) => Ok(relay(answer))
     Err(failure) => {
@@ -341,6 +342,11 @@ on SIGINT [io] {
 on SIGTERM [io] {
   eprint "boxes: terminated"
   exit 143
+}
+
+if invocation.client not in ["", VERSION] {
+  eprint f"boxes: this machine has boxes {VERSION}, and the command came from {invocation.client}. In the older checkout, run: git pull && make setup"
+  exit EXEC_FAILED
 }
 
 if invocation.request is options.Connect(_) and !unix.isatty(0) {

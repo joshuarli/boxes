@@ -13,7 +13,7 @@ pure outcomes(report: doctor.Report) -> List[Str] {
 
 test a_healthy_host_passes_every_check {
   tempdir dir {
-    let report = doctor.examine(fake_ssh(dir, "[ \"$1 $2\" = '-F none' ] || exit 255; printf 'boxes began\\nboxes 0.1.0\\n\\nboxes ended 0\\n'")?, "far")
+    let report = doctor.examine(fake_ssh(dir, "[ \"$1 $2\" = '-F none' ] || exit 255; printf 'boxes began\\nboxes 0.2.0\\n\\nboxes ended 0\\n'")?, "far", "boxes 0.2.0")
     assert report.ok
     assert outcomes(report) == ["ssh ok", "host ok", "host-boxes ok"]
   }
@@ -21,7 +21,7 @@ test a_healthy_host_passes_every_check {
 
 test an_unreachable_host_is_not_reported_as_missing_boxes {
   tempdir dir {
-    let report = doctor.examine(fake_ssh(dir, "echo 'no route to host' >&2; exit 255")?, "far")
+    let report = doctor.examine(fake_ssh(dir, "echo 'no route to host' >&2; exit 255")?, "far", "boxes 0.2.0")
     assert !report.ok
     assert outcomes(report) == ["ssh ok", "host failed"]
     assert report.checks[1].detail == "far: no route to host"
@@ -30,7 +30,7 @@ test an_unreachable_host_is_not_reported_as_missing_boxes {
 
 test a_host_without_boxes_is_reachable_but_unhealthy {
   tempdir dir {
-    let report = doctor.examine(fake_ssh(dir, f"for last; do :; done; HOME={dir} PATH=/usr/bin:/bin sh -c \"$last\"")?, "far")
+    let report = doctor.examine(fake_ssh(dir, f"for last; do :; done; HOME={dir} PATH=/usr/bin:/bin sh -c \"$last\"")?, "far", "boxes 0.2.0")
     assert !report.ok
     assert outcomes(report) == ["ssh ok", "host ok", "host-boxes failed"]
     assert "not installed here" in report.checks[2].detail
@@ -40,7 +40,7 @@ test a_host_without_boxes_is_reachable_but_unhealthy {
 test without_a_host_no_host_is_contacted {
   tempdir dir {
     let contacted = dir / "contacted"
-    let report = doctor.examine(fake_ssh(dir, f"touch {contacted}")?, "")
+    let report = doctor.examine(fake_ssh(dir, f"touch {contacted}")?, "", "boxes 0.2.0")
     assert report.ok and outcomes(report) == ["ssh ok"]
     assert !contacted.exists()?
   }
@@ -48,7 +48,7 @@ test without_a_host_no_host_is_contacted {
 
 test a_missing_ssh_stops_before_the_host_checks {
   tempdir dir {
-    let report = doctor.examine(dir / "absent", "far")
+    let report = doctor.examine(dir / "absent", "far", "boxes 0.2.0")
     assert !report.ok and outcomes(report) == ["ssh failed"]
     assert "make setup" in doctor.render(report)
   }
