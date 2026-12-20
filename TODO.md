@@ -1,5 +1,5 @@
 Prefix: BOX
-Next: 26
+Next: 27
 
 # TODO
 
@@ -32,15 +32,6 @@ Next: 26
 - **Fix with:** none
 - **Effort:** M
 - **Blocked by:** BOX-3
-
-### BOX-12 · P2 · Measure copy-on-write storage and VM forks
-
-- **Area:** Compute research
-- **Where:** docs/rfc/BOX-5-lifecycle.md; stuff docs/vm-foundation.md
-- **Problem:** Forks need a filesystem that can clone and a VM backend, and neither is chosen. Threadripper's root is ext4, which cannot clone. The fleet has paused SmolVM changes and plans its own microVM comparison.
-- **Recommendation:** On a disposable XFS volume on Threadripper, measure cloning a real workspace against a full copy, and QCOW2 overlays for six VM forks: time, disk and memory. Give the results to the fleet comparison instead of choosing a backend separately.
-- **Fix with:** make-it-fast
-- **Effort:** M
 
 ### BOX-24 · P2 · Let usr run a swarm over forks
 
@@ -77,6 +68,15 @@ Next: 26
 - **Where:** lib/engine.xsh (flush_copies); lib/copies.xsh (can_fsync)
 - **Problem:** A fork or snapshot of more than 64 entries, or with any symbolic link or FIFO, still ends in sync(), which waits for what every other program has yet to write. While a virtual machine wrote 5 GB on Threadripper, a_fork_has_the_same_files_and_its_own_identity ran into the 120 s limit of a test.
 - **Recommendation:** Find out whether an fsync of its directory also saves a new symbolic link on ext4, XFS, btrfs and APFS, from their documentation or a test that cuts the power of a virtual machine. If so, let can_fsync accept links. For large copies, compare syncfs with sync() on a busy disk.
+- **Fix with:** none
+- **Effort:** S
+
+### BOX-26 · P3 · Let commands read the record while another writes
+
+- **Area:** Core product / reliability
+- **Where:** lib/engine.xsh (begin, upgrade, open_to_read)
+- **Problem:** A command waits up to 60 s to begin a change, but SQLite's 5 s limit still applies to reading and to committing. With the database locked exclusively for 7.5 s, ls, rm and exec failed with "database is locked", and a reader that held on for 7.5 s made new fail and undo its work. Only a disk that stalls for seconds does this, and nothing is lost.
+- **Recommendation:** Measure SQLite's WAL mode, in which readers and the writer do not wait for each other, against retrying each read and commit. Check that WAL keeps a commit through a power cut, and that docs about copying the data directory name its extra files.
 - **Fix with:** none
 - **Effort:** S
 
