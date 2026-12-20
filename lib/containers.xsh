@@ -46,12 +46,14 @@ exit "$status"
 # A command with limits leads a container of its own as the owner, under this shell, which runs as root with only the
 # capabilities to become the owner and to end the owner's processes. The owner can therefore neither signal it nor reach its
 # descriptors through /proc, and no process of the owner ever holds one of them, so the engine gets no more output than
-# this lets through. A process outside can hold a pipe open, so the rest of the output gets a deadline. When this shell
-# exits, the kernel ends everything else in the container. BusyBox's head reads ahead of what it copies, so tee counts the
-# bytes instead. A process may be gone between listing /proc and reading its status, and a failed redirection would end
+# this lets through. A command can keep making processes, and a process outside can hold a pipe open, so the sweep and the
+# rest of the output share a deadline. When this shell exits, the kernel ends everything else in the container. BusyBox's head
+# reads ahead of what it copies, so tee counts the bytes instead. A process may be gone between listing /proc and reading its status, and a failed redirection would end
 # this shell, so cat reads it.
 const LIMITED = r"""seconds=$1 bytes=$2 uid=$3 gid=$4 account=$5 timed_out=$6 too_much=$7
 shift 7
+# A command running as root could signal this shell.
+[ "$uid" -ne 0 ] || { echo "boxes: a limit needs a workspace that root does not own" >&2; exit 125; }
 theirs=$PATH
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 for tool in cat head mkfifo mktemp rm sleep tee wc; do
@@ -79,6 +81,7 @@ pass() {
 sweep() {
   swept=
   for entry in /proc/[0-9]*; do
+    [ -z "$late" ] || break
     case $("$cat" "$entry/status" 2>/dev/null) in
       *Uid:[[:space:]]"$uid"[[:space:]]*) ! kill -KILL "${entry##*/}" 2>/dev/null || swept=1 ;;
     esac
@@ -109,11 +112,11 @@ while [ -z "$status" ] && [ -z "$ended" ]; do
   [ -n "$ended" ] || status=$code
 done
 [ -z "$timer" ] || kill "$timer" 2>/dev/null
-n=0
-while sweep && [ "$n" -lt 100 ]; do n=$((n + 1)); done
 late=
 trap 'late=1' ALRM
 { "$sleep" 10; kill -ALRM "$$"; } <&- 3<&- >/dev/null 2>&1 &
+n=0
+while [ -z "$late" ] && sweep && [ "$n" -lt 100 ]; do n=$((n + 1)); done
 for job in "$out" "$errors"; do
   while [ -z "$late" ] && kill -0 "$job" 2>/dev/null; do wait "$job"; done
 done
