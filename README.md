@@ -24,7 +24,7 @@ bin/boxes ls
 bin/boxes rm demo
 ```
 
-An environment is a named workspace. The `native` template separates nothing: commands run as you, directly on your machine. `rm` refuses when it finds work that is not committed and pushed, or cannot tell, unless you pass `--discard`. It does not count files that Git ignores. An interrupted command needs no repair: Ctrl-C undoes a half-made environment or copy, and repeating an interrupted `rm` finishes it.
+An environment is a named workspace. The `native` template separates nothing: commands run as you, directly on your machine. `rm` refuses when it finds work that is not committed and pushed, or cannot tell, unless you pass `--discard`. A file that Git ignores, such as `.env`, counts as such work too, but nothing in an ignored directory does, such as `target/`. An interrupted command needs no repair: Ctrl-C undoes a half-made environment or copy, and repeating an interrupted `rm` finishes it.
 
 On a Linux machine that runs [ctrs](https://github.com/joshuarli/ctrs), such as Threadripper, the `container` template keeps commands away from your files:
 

@@ -83,7 +83,7 @@ boxes rm ENV
 - **`stop`** ends jobs and the session. It ends commands that `exec` runs in the foreground only in a container: Boxes keeps no record of those.
 - **`connect`** attaches to the environment's tmux session, with your own tmux configuration. Losing the connection leaves the session running.
 - **`forward`** is an SSH tunnel in the foreground, bound to loopback. It leads to the container's address if there is one, so a server in a container must not listen on loopback only. It stores nothing. It needs `--host`, because a port on this machine needs no tunnel.
-- **`rm` refuses** unless every change in the workspace is committed and pushed, or `--discard` is given. It also refuses while a job or the session runs. Snapshots survive it.
+- **`rm` refuses** unless every change in the workspace is committed and pushed, or `--discard` is given. A file that Git ignores makes it refuse too, because the only copy of a key or a local database is often such a file. What lies in an ignored directory does not: build output is there, and refusing for it would teach people to always pass `--discard`. It also refuses while a job or the session runs. Snapshots survive it.
 
 Over SSH, `exec`, `connect` and `jobs logs` use the connection directly and are not repeated when it drops. Their status 255 can mean a lost connection or a command that returned 255. Use a detached job when the result matters. From a terminal, Ctrl-C reaches the remote command. Without one, `exec` goes on running on the host after the client is gone.
 

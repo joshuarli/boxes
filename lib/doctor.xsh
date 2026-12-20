@@ -26,18 +26,22 @@ proc ssh_check(ssh: Path) [process] -> Check {
   }
 }
 
-proc host_checks(ssh: Path, host: Str) -> List[Check] {
+proc host_checks(ssh: Path, host: Str, version: Str) -> List[Check] {
   match remote.call(ssh, host, ["--version"]) {
-    Ok(answer) if answer.status == 0 => [passed("host", f"{host} answers"), passed("host-boxes", answer.stdout.trim())]
+    Ok(answer) if answer.status == 0 and answer.stdout.trim() == version => [passed("host", f"{host} answers"), passed("host-boxes", version)]
+    Ok(answer) if answer.status == 0 => [
+      passed("host", f"{host} answers"),
+      failed("host-boxes", f"{host} has {answer.stdout.trim()}, and this machine has {version}", "in the older checkout: git pull && make setup"),
+    ]
     Ok(answer) => [passed("host", f"{host} answers"), failed("host-boxes", answer.stderr.trim(), f"on {host}: make -C ~/repos/boxes setup")]
     Err(failure) => [failed("host", failure.message, "check tailscale status and the host's name")]
   }
 }
 
-## Run every check. An empty `host` skips the ones that need the network.
-export proc examine(ssh: Path, host: Str) -> Report {
+## Run every check. An empty `host` skips the ones that need the network. `version` is what this boxes prints as its own.
+export proc examine(ssh: Path, host: Str, version: Str) -> Report {
   var checks = [ssh_check(ssh)]
-  if host != "" and checks[0].ok { checks += host_checks(ssh, host) }
+  if host != "" and checks[0].ok { checks += host_checks(ssh, host, version) }
   Report(schema: SCHEMA, ok: checks |> all { .ok }, checks:)
 }
 
