@@ -24,8 +24,6 @@ export const MANIFEST = "manifest.json"
 export const DISK = "disk.raw"
 const GIB = 1073741824
 const KEY_PLACE = "@AUTHORIZED_KEY@"
-const CHUNK = 4194304
-const OVERLAP = 128
 
 pure invalid(message: Str) -> Error {
   ImageError.Invalid(message)
@@ -51,26 +49,6 @@ export proc importable_size(disk: Path) -> Result[Int, Error] {
   let size = disk.metadata()?.size
   if size == 0 or size % GIB != 0 { return Err(invalid(f"{disk} has {size} bytes, which is not a whole number of GiB")) }
   Ok(size)
-}
-
-## Where the raw disk holds an OpenSSH private key, also in space that no file uses. Programs that contain only the
-## words of a key's first line do not count.
-export proc private_key_offsets(disk: Path) -> Result[List[Int], Error] {
-  let needle = bytes.concat([b"-----BEGIN OPENSSH PRIVATE KEY-----\n", b"b3BlbnNzaC1rZXk"])
-  let size = disk.metadata()?.size
-  var found: List[Int] = []
-  var at = 0
-  while at < size {
-    let length = if size - at < CHUNK + OVERLAP { size - at } else { CHUNK + OVERLAP }
-    let data = bytes.read_at(disk, at, length)?
-    var start = data.find(needle)
-    while start != null and start < CHUNK {
-      found += [at + start]
-      start = data.find(needle, start: start + 1)
-    }
-    at += CHUNK
-  }
-  Ok(found)
 }
 
 ## The host's tar, if it can write the format that Google Cloud imports.

@@ -29,7 +29,7 @@ These commands need Linux with KVM, QEMU 10 or later with its UEFI firmware, and
 
 Everything large stays in `~/alpine`: the packages in `store`, and each image in a directory of `images` named by the time it was built, with `disk.tar.gz` and its `manifest.json`. Keep the store, because Alpine deletes old packages. After a failure, the files and logs stay in the `images/.work.*` directory that the command names; delete it when you are done.
 
-The build fails if the finished disk holds a host key, a private key, a machine ID, a random seed, Tailscale or DHCP state, a password hash or a log, or lets any key but `infra/boxes.pub` log in. To decide that, it mounts the disk read-only in another virtual machine and also searches the raw disk for deleted private keys.
+usr seals the disk: it removes everything that must be unique or secret, such as host keys, logs and password hashes, and fails if its examination still finds any, also in space that no file uses. Adding boxes changes the disk, so the build then seals and examines it again with the same code. It also fails if the disk lets any key but `infra/boxes.pub` log in.
 
 The private half of `infra/boxes.pub` is on another machine, so qualification adds a throwaway public key to its copy of the disk before the first boot. Everything else is the exported archive. QEMU's user network assigns IPv6 addresses only by router advertisement, so qualification does not exercise DHCPv6, which Google Cloud requires. It also cannot show that the image takes Google's IPv4 lease, whose gateway is outside the leased `/32`, or the network's MTU. Try an image on a throwaway instance before it replaces the host: no account has a password, so without a network nobody can log in, not even on the serial console.
 

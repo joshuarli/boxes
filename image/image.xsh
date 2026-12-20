@@ -5,7 +5,7 @@ use disk_archive
 
 const USAGE = "usage: image.xsh lock | build | qualify"
 const USR = "https://github.com/joshuarli/usr"
-const USR_REVISION = "9a26bf9bef41ad81b8fc36ecce3c9acca9c65570"
+const USR_REVISION = "1643f7c5d4fdfea12955bdf1bf1fb44ecffef9fb"
 
 # `work` is below the images because QEMU's sockets allow 104 bytes for a path, and a boxes workspace leaves too few.
 type Places = {root: Path, lock: Path, store: Path, images: Path, usr: Path}
@@ -25,16 +25,12 @@ proc places() -> Result[Places, Error] {
   Ok(here)
 }
 
-# usr's builder at the pinned revision. It keeps its own files in `.work`, which the checkout does not ignore, and
-# refuses to run from a checkout with changes.
+# usr's builder at the pinned revision.
 proc checkout_usr(here: Places) -> Result[Unit, Error] {
   let git = here.root / ".tools/bin/git"
   let usr = here.usr
   if !usr.exists()? { run $git clone --quiet $USR $usr }
   if !(run.capture --text $git -C $usr cat-file -e f"{USR_REVISION}^{{commit}}").status.ok { run $git -C $usr fetch --quiet origin }
-  let exclude = usr / ".git/info/exclude"
-  let excluded = exclude.read_text()?
-  if ".work/" not in excluded.lines() { exclude.write(excluded + ".work/\n")? }
   run $git -C $usr checkout --quiet --detach $USR_REVISION
   Ok()
 }
@@ -42,7 +38,7 @@ proc checkout_usr(here: Places) -> Result[Unit, Error] {
 proc build_disk(here: Places, work: Path, argv: List[Str]) -> Result[Unit, Error] {
   let finish = work / "finish"
   finish.write(disk_archive.finishing_script((here.root / "image/finish.sh").read_text()?, (here.root / "infra/boxes.pub").read_text()?)?)?
-  run sh (here.usr / "host/alpine/disk.sh") @argv --lock (here.lock) --store (here.store) --finish $finish
+  run sh (here.usr / "host/alpine/disk.sh") @argv --lock (here.lock) --store (here.store) --finish $finish --work $work
   Ok()
 }
 
@@ -62,8 +58,9 @@ proc installer(here: Places) -> Result[Path, Error] {
 proc share(here: Places, work: Path) -> Result[Path, Error] {
   let shared = work / "shared"
   shared.mkdir()?
-  for source in ["image/inspect.xsh", "image/contents.xsh", "infra/boxes.pub", ".tools/bin/xsh"] {
-    (here.root / source).resolve()?.copy(to: shared / Path(source).name())?
+  let vm = here.usr / "host/alpine/vm"
+  for source in [here.root / "infra/boxes.pub", here.root / ".tools/bin/xsh", vm / "seal.xsh", vm / "sealed.xsh"] {
+    source.resolve()?.copy(to: shared / source.name())?
   }
   Ok(shared)
 }
@@ -81,8 +78,6 @@ proc build(here: Places, work: Path) -> Result[Unit, Error] {
   run qemu-img convert -O raw (made / "disk.qcow2") $disk
   let disk_bytes = disk_archive.importable_size(disk)?
   guests(here, ["complete", work.display(), disk.display(), iso.display(), shared.display()])?
-  let keys = disk_archive.private_key_offsets(disk)?
-  if !keys.is_empty() { return Err(failed(f"the disk holds a private key at {[f"{at}" for at in keys].join(", ")}")) }
   let image = work / "image"
   image.mkdir()?
   disk_archive.pack(work, image / disk_archive.ARCHIVE)?
