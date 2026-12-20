@@ -148,7 +148,7 @@ export const COMMANDS: List[Subcommand] = [
   ),
   Subcommand(
     name: "rm", operands: [EXISTING], trailing: false,
-    summary: "Remove an environment and its files. Refuses unless everything in it is committed and pushed. Files that Git ignores are not checked. Refuses while a job or its session is running. In a native environment, commands run by exec without --detach are not noticed.",
+    summary: "Remove an environment and its files. Refuses unless everything in it is committed and pushed, and if it has files that Git ignores, except those in an ignored directory. Refuses while a job or its session is running. In a native environment, commands run by exec without --detach are not noticed.",
     flags: [Flag(name: "--discard", value: "", required: false, help: "remove it even if that loses work, and end its jobs and session")],
     environment: [DATA],
     example: "boxes rm xsh",

@@ -126,6 +126,27 @@ test rm_refuses_every_kind_of_unsaved_work {
   }
 }
 
+test rm_refuses_files_that_git_ignores_unless_their_directory_is_ignored {
+  tempdir dir {
+    let data = support.data_directory(dir)?
+    let origin = dir / "origin.git"
+    git(["init", "--quiet", "--bare", origin.display()])?
+    let _ = support.succeed(data, ["new", "box", "--template", "native"])?
+    let work = support.succeed(data, ["exec", "box", "--", "pwd", "-P"])?.trim()
+    fp"{work}/.gitignore".write("target/\n*.env\n")?
+    for step in [["init", "--quiet"], ["add", ".gitignore"], ["commit", "--quiet", "-m", "one"], ["remote", "add", "origin", origin.display()], ["push", "--quiet", "origin", "main"]] {
+      git(["-C", work] + step)?
+    }
+    let _ = support.succeed(data, ["exec", "box", "--", "sh", "-c", "mkdir target target/deep only 'two words'; touch target/deep/x target/y.env only/a.env 'two words/b.env'"])?
+    let some = support.boxes(data, ["rm", "box"])?
+    assert some.code == 1 and "Git ignores these files in it: only/a.env, \"two words/b.env\". Save the work, or pass --discard to lose it" in some.stderr
+    let _ = support.succeed(data, ["exec", "box", "--", "sh", "-c", "for i in 1 2 3 4 5 6 7; do touch $i.env; done"])?
+    assert "1.env, 2.env, 3.env, 4.env, 5.env and 4 more" in support.boxes(data, ["rm", "box"])?.stderr
+    let _ = support.succeed(data, ["exec", "box", "--", "sh", "-c", "rm *.env */*.env"])?
+    let _ = support.succeed(data, ["rm", "box"])?
+  }
+}
+
 test rm_removes_directories_their_owner_cannot_write {
   tempdir dir {
     let data = support.data_directory(dir)?
