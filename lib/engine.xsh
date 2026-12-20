@@ -416,10 +416,15 @@ proc overtaken(db: SqliteDb, id: Str) -> Result[Bool, Error] {
   Ok(true)
 }
 
-# Settle what a dead process left for this name. Returns the kind of operation settled.
-proc settle(db: SqliteDb, data: DataDirectory, programs: Programs, subject: Subject, name: Str) -> Result[Kind?, Error] {
+# Settle what a dead process left for this name. Returns the kind of operation settled. A command waits for the
+# operation `id`, its own: an earlier attempt can record it after `carried_out` looked.
+proc settle(db: SqliteDb, data: DataDirectory, programs: Programs, id: Str, subject: Subject, name: Str) -> Result[Kind?, Error] {
   let found = operation_on(db, subject, name)?
   if found == null { return Ok(null) }
+  if found.id == id {
+    let _ = carried_out(db, data, programs, id)?
+    return Ok(found.kind)
+  }
   if !settle_operation(db, data, programs, found)? { return Err(changing(subject, name)) }
   Ok(found.kind)
 }
@@ -590,8 +595,8 @@ proc make(
   if before != null { return Ok(before.lines()) }
   let subject = if kind == Save { Snapshots } else { Environments }
   undo_abandoned(db, data, programs)?
-  if let Named(name) = wanted { let _ = settle(db, data, programs, subject, name)? }
-  if let CopyOf(source) = basis { let _ = settle(db, data, programs, source.subject, source.name)? }
+  if let Named(name) = wanted { let _ = settle(db, data, programs, id, subject, name)? }
+  if let CopyOf(source) = basis { let _ = settle(db, data, programs, id, source.subject, source.name)? }
   let lock = lock_file(data, id)
   begin(db)?
   if overtaken(db, id)? { return make(db, data, programs, id, kind, wanted, basis, full, after) }
@@ -667,7 +672,7 @@ export proc save(data: DataDirectory, name: Str, snapshot: Str, full: Bool, prog
 export proc forget(data: DataDirectory, name: Str, programs: Programs, id: Str, after: AfterStep) -> Result[Unit, Error] {
   with db = open_existing(data, Snapshots, name)? {
     if carried_out(db, data, programs, id)? != null { return Ok() }
-    let settled = settle(db, data, programs, Snapshots, name)?
+    let settled = settle(db, data, programs, id, Snapshots, name)?
     let lock = lock_file(data, id)
     begin(db)?
     if overtaken(db, id)? { return forget(data, name, programs, id, after) }
@@ -676,7 +681,7 @@ export proc forget(data: DataDirectory, name: Str, programs: Programs, id: Str, 
     defer lock.remove()
     let snapshot_id = id_of(db, Snapshots, name)?
     if snapshot_id == null {
-      if settled == Forget { return Ok() }
+      if settled == Forget or carried_out(db, data, programs, id)? != null { return Ok() }
       return Err(missing(Snapshots, name))
     }
     let operation = Operation(id:, kind: Forget, claims: [Claim(subject: Snapshots, name:, id: snapshot_id)])
@@ -714,10 +719,10 @@ proc unsaved(db: SqliteDb, data: DataDirectory, programs: Programs, id: Str) -> 
 export proc remove(data: DataDirectory, name: Str, discard: Bool, programs: Programs, id: Str, after: AfterStep) -> Result[Unit, Error] {
   with db = open_existing(data, Environments, name)? {
     if carried_out(db, data, programs, id)? != null { return Ok() }
-    let settled = settle(db, data, programs, Environments, name)?
+    let settled = settle(db, data, programs, id, Environments, name)?
     let environment_id = id_of(db, Environments, name)?
     if environment_id == null {
-      if settled == Remove { return Ok() }
+      if settled == Remove or carried_out(db, data, programs, id)? != null { return Ok() }
       return Err(missing(Environments, name))
     }
     if !discard {
@@ -763,7 +768,7 @@ export proc remove(data: DataDirectory, name: Str, discard: Bool, programs: Prog
 export proc stop(data: DataDirectory, name: Str, programs: Programs, id: Str, after: AfterStep) -> Result[Unit, Error] {
   with db = open_existing(data, Environments, name)? {
     if carried_out(db, data, programs, id)? != null { return Ok() }
-    let _ = settle(db, data, programs, Environments, name)?
+    let _ = settle(db, data, programs, id, Environments, name)?
     let environment_id = id_of(db, Environments, name)?
     if environment_id == null { return Err(missing(Environments, name)) }
     let operation = Operation(id:, kind: Stop, claims: [Claim(subject: Environments, name:, id: environment_id)])
@@ -794,7 +799,7 @@ export proc stop(data: DataDirectory, name: Str, programs: Programs, id: Str, af
 ## Let an environment run commands again. Starts none.
 export proc start(data: DataDirectory, name: Str, programs: Programs) -> Result[Unit, Error] {
   with db = open_existing(data, Environments, name)? {
-    let _ = settle(db, data, programs, Environments, name)?
+    let _ = settle(db, data, programs, "", Environments, name)?
     begin(db)?
     let _ = usable(db, data, name, true)?
     let _ = db.execute("UPDATE environments SET state = 'running' WHERE name = ?", [name])?
