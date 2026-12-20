@@ -70,12 +70,3 @@ Next: 23
 - **Fix with:** none
 - **Effort:** M
 
-### BOX-22 · P3 · Keep the tests within their time limit on a busy disk
-
-- **Area:** Tests
-- **Where:** tools/tasks.xsh; tests/
-- **Problem:** On Threadripper, 13 of 84 tests ran into xsht's 120 s limit while other work kept the disk busy and the kernel was slow to flush it. They passed in the next run. xsht runs up to 32 tests at once there. A failure that means a busy machine hides one that means a defect.
-- **Recommendation:** Measure the suite there with fewer jobs and with the disk kept busy. Then set the number of jobs or lessen the waiting on the disk, whichever the measurement supports. Do not only raise the limit.
-- **Fix with:** none
-- **Effort:** S
-

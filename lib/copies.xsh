@@ -43,6 +43,21 @@ proc copy_entry(entry: Entry, to: Path, full: Bool) -> Result[Unit, Error] {
   fs.set_times(to, mtime_ns: entry.modified_ns)
 }
 
+## Whether `fsync` can write a copy of these to the disk: it has to open each one, and opens only files and
+## directories.
+export pure can_fsync(entries: List[Entry]) -> Bool {
+  [entry for entry in entries if entry.kind not in ["file", "dir"] or entry.mode / 256 % 2 == 0].is_empty()
+}
+
+## Write to the disk what `copy` made at `dest` of what `listing` found in `root`.
+export proc fsync(root: Path, entries: List[Entry], dest: Path) -> Result[Unit, Error] {
+  let _ = entries |> par-map(jobs: WORKERS) { |entry|
+    fs.fsync(counterpart(root, dest, entry.path))?
+    true
+  } |> count()
+  Ok()
+}
+
 ## Copy what `listing` found in `root` to `dest`, which must not exist. Clones each file, so that a copy
 ## takes no space until it is changed; `full` copies the data of a file that cannot be cloned.
 ## Keeps permissions and modification times, but not hard links or extended attributes.
