@@ -52,15 +52,6 @@ Next: 20
 - **Fix with:** make-it-fast
 - **Effort:** M
 
-### BOX-19 · P2 · Give containers an image to develop in
-
-- **Area:** CLI / templates
-- **Where:** templates/container.toml; docs/rfc/BOX-5-lifecycle.md
-- **Problem:** The container template names the plain Alpine image, which has no Git, compiler or agent. Commands never run as root inside, so none of these can be installed there either, and real work needs an image that has them.
-- **Recommendation:** Build one development image from the package profile that BOX-1 and usr already maintain, publish it to the fleet's registry, and pin its digest in the template. Give it a user and group entry for the owner's ID, because programs such as ssh refuse an ID without a name. Accept it when a fleet repository can be cloned, built and tested in a container.
-- **Fix with:** none
-- **Effort:** M
-
 ### BOX-10 · P3 · Turn Secure Boot back on
 
 - **Area:** Infrastructure / security
