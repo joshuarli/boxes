@@ -1,5 +1,7 @@
+use bundle
 use contents
 use disk_archive
+use support
 
 const PUBLIC_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFake boxes"
 
@@ -102,7 +104,7 @@ proc packed_image(dir: Path) -> Result[Path, Error] {
   let disk_sha256 = hash.digest_file(disk, "sha256")?.hex()
   disk_archive.pack(dir, image / disk_archive.ARCHIVE)?
   let archive_sha256 = hash.digest_file(image / disk_archive.ARCHIVE, "sha256")?.hex()
-  let manifest = disk_archive.Manifest(arch: "x86_64", usr: "", iso_sha256: "", lock_sha256: "", finish_sha256: "", disk_bytes: 1073741824, disk_sha256:, archive_sha256:)
+  let manifest = disk_archive.Manifest(arch: "x86_64", boxes: "", usr: "", iso_sha256: "", lock_sha256: "", finish_sha256: "", disk_bytes: 1073741824, disk_sha256:, archive_sha256:)
   (image / disk_archive.MANIFEST).write(json.encode(manifest)?)?
   disk.remove()?
   Ok(image)
@@ -136,5 +138,23 @@ test a_disk_that_is_not_whole_gibibytes_is_refused {
     let disk = dir / "disk.raw"
     run truncate -s 1025M $disk
     assert disk_archive.importable_size(disk) is Err(_)
+  }
+}
+
+test the_bundle_holds_a_boxes_that_runs_elsewhere {
+  if disk_archive.gnu_tar() is Err(_) { test.skip("images are packed with GNU tar, which is not here") }
+  tempdir dir {
+    let commit = bundle.pack(fs.cwd()?, dir)?
+    assert commit.count_chars() == 40
+    let elsewhere = dir / "root"
+    elsewhere.mkdir()?
+    run tar -x -f (dir / bundle.BUNDLE) -C $elsewhere
+    let data = support.data_directory(dir)?
+    let home = elsewhere / "opt/boxes"
+    let made = support.boxes_of(home, data, ["new", "box", "--template", "native"])?
+    assert made.code == 0
+    assert "git version" in support.boxes_of(home, data, ["exec", "box", "--", (home / ".tools/bin/git").display(), "--version"])?.stdout
+    assert support.boxes_of(home, data, ["rm", "box"])?.code == 0
+    assert "/var/lib/boxes" in (elsewhere / "usr/local/bin/boxes").read_text()?
   }
 }

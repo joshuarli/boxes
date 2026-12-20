@@ -1,5 +1,5 @@
 ##! Examine and qualify an image in virtual machines. usr's host/alpine/vm/module.sh runs this, with usr's `guest` module and Buildlib's `vm` on the module path.
-##! Usage: guests.xsh examine WORK DISK ISO SHARE | guests.xsh qualify WORK DISK ISO SHARE SSH KEY
+##! Usage: guests.xsh complete WORK DISK ISO SHARE | guests.xsh qualify WORK DISK ISO SHARE SSH KEY
 
 use vmlib.vm
 use guest
@@ -65,12 +65,13 @@ proc boot_installer(work: Path, drive: Str, iso: Path, share: Path) -> Result[Bo
   Ok(Booted(rig:, running:))
 }
 
-# Deleted files stay readable in a raw disk until their space is given back.
-proc examine(work: Path, disk: Path, iso: Path, share: Path) -> Result[Unit, Error] {
+# Put boxes on the disk, then seal and inspect it. Deleted files stay readable in a raw disk until their space is
+# given back.
+proc complete(work: Path, disk: Path, iso: Path, share: Path) -> Result[Unit, Error] {
   let booted = boot_installer(work, f"file={vm.qemu_option_value(disk.display())},format=raw,discard=unmap,detect-zeroes=unmap", iso, share)?
   let rig = booted.rig
   errdefer { let _ = vm.stop(booted.running) }
-  guest.must(rig, f"mount {ROOT} /mnt && find /mnt/var/log -type f -delete && fstrim /mnt && umount /mnt")?
+  guest.must(rig, f"mount {ROOT} /mnt && tar -x -f /media/share/boxes.tar -C /mnt && find /mnt/var/log -type f -delete && fstrim /mnt && umount /mnt")?
   guest.must(rig, "blkdiscard -o 4096 /dev/sda2")?
   guest.must(rig, f"mount -o ro {ROOT} /mnt")?
   guest.must(rig, "/media/share/xsh /media/share/inspect.xsh -- /mnt /media/share/boxes.pub", 600000)?
@@ -178,6 +179,7 @@ proc qualify(work: Path, disk: Path, iso: Path, share: Path, ssh: Path, key: Pat
   print --flush f"ok    login over SSH by key after {(time.monotonic()? - started) / 1000000} ms"
   check_boot(remote)?
   require(remote, "the boot without a data disk leaves its mount point unwritable", f"! mountpoint -q {DATA}; ! doas touch {DATA}/file 2>/dev/null")?
+  require(remote, "boxes refuses to run without its data disk", "if boxes ls >/dev/null 2>&1; then exit 1; fi; boxes ls 2>&1 | grep -o 'its disk may not be mounted'")?
   check_internet(remote)?
   require(remote, "a tmux session starts", "tmux new-session -d -s qualify 'sleep 600'")?
   require(remote, "the tmux session outlives its connection", "tmux has-session -t qualify")?
@@ -189,7 +191,8 @@ proc qualify(work: Path, disk: Path, iso: Path, share: Path, ssh: Path, key: Pat
   let _ = answered_boot(remote, first)?
   print --flush f"ok    the second boot answers with the same host key after {(time.monotonic()? - rebooted) / 1000000} ms"
   check_boot(remote)?
-  require(remote, "the second boot mounts the data disk", f"mountpoint -q {DATA}; doas chown {USER}:{USER} {DATA}; touch {DATA}/file")?
+  require(remote, "the second boot mounts the data disk", f"mountpoint -q {DATA}; doas chown {USER}:{USER} {DATA}; touch {DATA}/.boxes-data")?
+  require(remote, "boxes makes an environment, runs a job in it and removes it", "boxes new qualify --template native; boxes exec --detach qualify -- sh -c 'echo made by a job'; boxes jobs wait qualify 1; boxes jobs logs qualify 1; boxes exec qualify -- git --version; boxes rm qualify; [ -z \"$(boxes ls)\" ]", limit: 120s)?
 
   vm.qmp_run(work / "qmp.sock", [.QmpExecute("system_powerdown", "{}", vm.QmpMutation)], 10000)?
   let status = vm.wait_exit(booted.running, seconds_from(time.monotonic()?, 90))?
@@ -201,7 +204,7 @@ proc qualify(work: Path, disk: Path, iso: Path, share: Path, ssh: Path, key: Pat
 proc main() -> Result[Unit, Error] {
   let paths = [Path(word) for word in args[1..]]
   match args[0] {
-    "examine" => examine(paths[0], paths[1], paths[2], paths[3])
+    "complete" => complete(paths[0], paths[1], paths[2], paths[3])
     "qualify" => qualify(paths[0], paths[1], paths[2], paths[3], paths[4], paths[5])
     else => Err(failed(f"unknown command {args[0]}"))
   }

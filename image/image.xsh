@@ -1,5 +1,6 @@
 ##! Build the control host's disk image and qualify it. Run with `make image-lock`, `make image` and `make image-qualify`.
 
+use bundle
 use disk_archive
 
 const USAGE = "usage: image.xsh lock | build | qualify"
@@ -71,13 +72,15 @@ type Built = {arch: Str, usr: Str, lock_sha256: Str, finish_sha256: Str}
 
 proc build(here: Places, work: Path) -> Result[Unit, Error] {
   let shared = share(here, work)?
+  let boxes = bundle.pack(here.root, work)?
+  (work / bundle.BUNDLE).rename(to: shared / bundle.BUNDLE)?
   let iso = installer(here)?
   let made = work / "made"
   build_disk(here, work, ["build", "--out", made.display()])?
   let disk = work / disk_archive.DISK
   run qemu-img convert -O raw (made / "disk.qcow2") $disk
   let disk_bytes = disk_archive.importable_size(disk)?
-  guests(here, ["examine", work.display(), disk.display(), iso.display(), shared.display()])?
+  guests(here, ["complete", work.display(), disk.display(), iso.display(), shared.display()])?
   let keys = disk_archive.private_key_offsets(disk)?
   if !keys.is_empty() { return Err(failed(f"the disk holds a private key at {[f"{at}" for at in keys].join(", ")}")) }
   let image = work / "image"
@@ -85,7 +88,7 @@ proc build(here: Places, work: Path) -> Result[Unit, Error] {
   disk_archive.pack(work, image / disk_archive.ARCHIVE)?
   let built = json.read(made / "manifest.json")?.require(Built)?
   let manifest = disk_archive.Manifest(
-    arch: built.arch, usr: built.usr, iso_sha256: iso.name(), lock_sha256: built.lock_sha256, finish_sha256: built.finish_sha256,
+    arch: built.arch, boxes:, usr: built.usr, iso_sha256: iso.name(), lock_sha256: built.lock_sha256, finish_sha256: built.finish_sha256,
     disk_bytes:, disk_sha256: hash.digest_file(disk, "sha256")?.hex(), archive_sha256: hash.digest_file(image / disk_archive.ARCHIVE, "sha256")?.hex(),
   )
   (image / disk_archive.MANIFEST).write(json.encode(manifest)? + "\n")?

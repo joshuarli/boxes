@@ -76,7 +76,6 @@ chmod 755 /etc/init.d/grow-root
 rc-update --quiet add grow-root boot
 
 mkdir -p /var/lib/boxes
-chown josh:josh /var/lib/boxes
 chattr +i /var/lib/boxes
 printf 'LABEL=boxes-data\t/var/lib/boxes\txfs\tnofail,noatime\t0 0\n' >> /etc/fstab
 

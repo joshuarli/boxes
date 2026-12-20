@@ -3,9 +3,10 @@
 ## Why an archive cannot be made or trusted.
 export error ImageError = Invalid(message: Str) | Failed(message: Str)
 
-## What an archive was made from, and the digests that identify it. `iso_sha256` is the installer image's.
+## What an archive was made from, and the digests that identify it. `boxes` and `usr` are commits. `iso_sha256` is the installer image's.
 export type Manifest = {
   arch: Str,
+  boxes: Str,
   usr: Str,
   iso_sha256: Str,
   lock_sha256: Str,
