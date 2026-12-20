@@ -260,6 +260,89 @@ test simultaneous_removals_all_report_success {
   }
 }
 
+test a_command_with_limits_runs_in_a_container_of_its_own_beside_the_environments {
+  tempdir dir {
+    let at = make(dir)?
+    let _ = succeed(at, ["exec", "box", "--", "touch", "shared"])?
+    let out = boxes(at, ["exec", "--timeout", "60", "--max-output", "100", "box", "--", "sh", "-c", "ls; echo \"$1|$BOXES_ENVIRONMENT\"; echo err >&2; exit 7", "sh", "a  b"])?
+    assert out.code == 7 and out.stdout == "shared\na  b|box\n" and out.stderr == "err\n"
+    let id = support.names(at.data / "environments")?[0]
+    let started = [line for line in (at.engine / "calls").read_text()?.lines() if line.starts_with("run --rm ")][0]
+    assert started.starts_with(f"run --rm --interactive --name boxes-{id}-")
+    assert f"--network container:boxes-{id} --user 0:0 --cap-drop ALL --cap-add SETUID --cap-add SETGID --cap-add KILL --security-opt no-new-privileges --volumes-from boxes-{id} " in started
+    let environment = [line for line in (at.engine / "calls").read_text()?.lines() if line.starts_with("run --detach --init")][0]
+    assert " --volume /tmp " in environment
+    assert containers_up(at)? == 1
+  }
+}
+
+test limits_in_a_container_end_the_command_and_cut_its_output {
+  tempdir dir {
+    let at = make(dir)?
+    let workspace = Path(succeed(at, ["exec", "box", "--", "pwd", "-P"])?.trim())
+    let timed = boxes(at, ["exec", "--timeout", "1", "box", "--", "sh", "-c", "sleep 300 & echo $! >child; echo started; sleep 300"])?
+    assert timed.code == 124 and timed.stdout == "started\n" and timed.stderr == "boxes: ended by --timeout 1\n"
+    support.disappears(workspace / "child")?
+    let over = boxes(at, ["exec", "--max-output", "1000", "box", "--", "sh", "-c", "echo $$ >writer; head -c 100000 /dev/zero | tr '\\0' a; sleep 300"])?
+    assert over.code == 123 and over.stdout.byte_len() == 1000 and over.stderr == "boxes: ended by --max-output 1000\n"
+    support.disappears(workspace / "writer")?
+    let exact = boxes(at, ["exec", "--max-output", "1000", "box", "--", "sh", "-c", "head -c 1000 /dev/zero | tr '\\0' a"])?
+    assert exact.code == 0 and exact.stdout.byte_len() == 1000 and exact.stderr == ""
+    assert containers_up(at)? == 1
+  }
+}
+
+# Here a session of its own takes a process out of the container: it holds the output open where nothing ends it.
+test a_command_with_limits_ends_although_a_process_outside_holds_its_output {
+  tempdir dir {
+    let at = make(dir)?
+    let workspace = Path(succeed(at, ["exec", "box", "--", "pwd", "-P"])?.trim())
+    let helper = dir / "apart.xsh"
+    helper.write(r"""let child = spawn process.command_argv("/bin/sleep", ["/bin/sleep", "300"], new_session: true)?
+Path(args[0]).write(f"{child.pid}")?
+let _ = process.wait_timeout([child], 600s)?
+""")?
+    let xsh = (fs.cwd()? / ".tools/bin/xsh").resolve()?
+    defer { if let Ok(pid) = (workspace / "apart").read_text() { let _ = process.kill(pid.parse_int() ?? 0, "KILL") } }
+    let began = time.monotonic()?
+    let out = boxes(at, ["exec", "--timeout", "60", "box", "--", "sh", "-c", "\"$0\" \"$1\" \"$PWD/apart\" & sleep 1; echo done", xsh.display(), helper.display()])?
+    assert out.code == 0 and out.stdout == "done\n"
+    assert time.monotonic()? - began < 20000000000
+    assert (workspace / "apart").read_text()? != ""
+  }
+}
+
+test a_command_with_limits_that_starts_while_stop_removes_the_container_ends_too {
+  tempdir dir {
+    let at = make(dir)?
+    let _ = succeed(at, ["exec", "box", "--", "true"])?
+    (at.engine / "racing").write("")?
+    let _ = succeed(at, ["stop", "box"])?
+    assert containers_up(at)? == 0
+    support.disappears(at.engine / "late")?
+  }
+}
+
+test a_command_with_limits_keeps_its_environment_busy_until_stop_ends_it {
+  tempdir dir {
+    let at = make(dir)?
+    let flags = support.copy_flags(dir)?
+    let entry = at.root / "bin/boxes"
+    env ({BOXES_DATA: at.data}) { run sh -c r""""$0" exec --max-output 100 box -- sh -c 'echo $$ >"$1"; exec sleep 300' sh "$1" >/dev/null 2>&1 </dev/null &""" $entry (dir / "left") }?
+    support.appears(dir / "left")?
+    for _i in range(200) {
+      if (dir / "left").read_text()? != "" { break }
+      time.sleep(50ms)?
+    }
+    assert "box was not removed: a command is running in it. Run boxes stop box first" in boxes(at, ["rm", "box"])?.stderr
+    assert "box cannot be copied: a command is running in it" in boxes(at, ["fork", "box", "--name", "two"] + flags)?.stderr
+    let _ = succeed(at, ["stop", "box"])?
+    support.disappears(dir / "left")?
+    assert containers_up(at)? == 0
+    let _ = succeed(at, ["rm", "box"])?
+  }
+}
+
 test a_tunnel_leads_to_the_container {
   let words = remote.tunnel(p"/ssh", "far", 8080, "172.17.0.9", 3000)
   assert "127.0.0.1:8080:172.17.0.9:3000" in words

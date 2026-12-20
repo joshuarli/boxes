@@ -3,6 +3,7 @@
 ##! A container is disposable: its environment's files are directories of this machine, mounted into it. The first
 ##! command that needs one starts it, and removing it loses only what was written elsewhere, such as in /tmp.
 
+use limits
 use sessions
 
 # Not DOCKER_HOST: an engine on another machine would mount that machine's directories.
@@ -11,6 +12,8 @@ const WORKSPACE = "/workspace"
 # Where images made for root look for programs, such as /root/.cargo/bin. Nobody is root inside, so it is free.
 const HOME = "/root"
 const GIT = "/opt/boxes-git"
+# The owner's name inside.
+const ACCOUNT = "boxes"
 # How long an unattended check may keep its container.
 const CHECK_SECONDS = "600"
 const RECORD_LIMIT_MS = 5000
@@ -39,6 +42,91 @@ wait "$!"
 status=$?
 [ -z "$hit" ] || { wait "$!"; status=$hit; }
 exit "$status"
+"""
+# A command with limits leads a container of its own as the owner, under this shell, which runs as root with only the
+# capabilities to become the owner and to end the owner's processes. The owner can therefore neither signal it nor reach its
+# descriptors through /proc, and no process of the owner ever holds one of them, so the engine gets no more output than
+# this lets through. A command can keep making processes, and a process outside can hold a pipe open, so the sweep and the
+# rest of the output share a deadline. When this shell exits, the kernel ends everything else in the container. BusyBox's head
+# reads ahead of what it copies, so tee counts the bytes instead. A process may be gone between listing /proc and reading its status, and a failed redirection would end
+# this shell, so cat reads it.
+const LIMITED = r"""seconds=$1 bytes=$2 uid=$3 gid=$4 account=$5 timed_out=$6 too_much=$7
+shift 7
+# A command running as root could signal this shell.
+[ "$uid" -ne 0 ] || { echo "boxes: a limit needs a workspace that root does not own" >&2; exit 125; }
+theirs=$PATH
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+for tool in cat head mkfifo mktemp rm sleep tee wc; do
+  command -v "$tool" >/dev/null || { echo "boxes: a limit needs $tool in the image" >&2; exit 125; }
+done
+cat=$(command -v cat) head=$(command -v head) mkfifo=$(command -v mkfifo) mktemp=$(command -v mktemp)
+rm=$(command -v rm) sleep=$(command -v sleep) tee=$(command -v tee) wc=$(command -v wc) setpriv=$(command -v setpriv) su=$(command -v su)
+if [ -n "$setpriv" ] && "$setpriv" --reuid=0 --regid=0 --clear-groups "$cat" </dev/null 2>/dev/null; then
+  as_owner() { exec "$setpriv" --reuid="$uid" --regid="$gid" --clear-groups -- "$@"; }
+elif [ -n "$su" ]; then
+  as_owner() { exec "$su" -m -s /bin/sh -c 'exec "$0" "$@"' -- "$account" "$@"; }
+else
+  echo "boxes: a limit needs setpriv or su in the image" >&2
+  exit 125
+fi
+PATH=$theirs
+place=$("$mktemp" -d /tmp/boxes.XXXXXX) || exit 125
+"$mkfifo" "$place/in" "$place/out" "$place/errors" "$place/out.seen" "$place/errors.seen" || exit 125
+pass() {
+  [ "$bytes" -gt 0 ] || exec "$cat" <"$place/$1"
+  "$wc" -c <"$place/$1.seen" | { read -r seen; case $seen in ''|*[!0-9]*) ;; *) [ "$seen" -le "$bytes" ] || kill -USR2 "$$" ;; esac; } &
+  "$head" -c "$((bytes + 1))" <"$place/$1" | "$tee" "$place/$1.seen" | { "$head" -c "$bytes"; "$cat" >/dev/null; }
+  wait
+}
+sweep() {
+  swept=
+  for entry in /proc/[0-9]*; do
+    [ -z "$late" ] || break
+    case $("$cat" "$entry/status" 2>/dev/null) in
+      *Uid:[[:space:]]"$uid"[[:space:]]*) ! kill -KILL "${entry##*/}" 2>/dev/null || swept=1 ;;
+    esac
+  done
+  [ -n "$swept" ]
+}
+ended=
+trap 'ended=$timed_out' USR1
+trap 'ended=$too_much' USR2
+trap 'ended=129' HUP
+trap 'ended=130' INT
+trap 'ended=143' TERM
+exec 3<&0
+"$cat" <&3 >"$place/in" 3<&- &
+pass out 3<&- &
+out=$!
+pass errors >&2 3<&- &
+errors=$!
+as_owner "$@" <"$place/in" >"$place/out" 2>"$place/errors" 3<&- &
+command=$!
+timer=
+[ "$seconds" -eq 0 ] || { "$sleep" "$seconds"; kill -USR1 "$$"; } <&- 3<&- &
+[ "$seconds" -eq 0 ] || timer=$!
+status=
+while [ -z "$status" ] && [ -z "$ended" ]; do
+  wait "$command"
+  code=$?
+  [ -n "$ended" ] || status=$code
+done
+[ -z "$timer" ] || kill "$timer" 2>/dev/null
+late=
+trap 'late=1' ALRM
+{ "$sleep" 10; kill -ALRM "$$"; } <&- 3<&- >/dev/null 2>&1 &
+n=0
+while [ -z "$late" ] && sweep && [ "$n" -lt 100 ]; do n=$((n + 1)); done
+for job in "$out" "$errors"; do
+  while [ -z "$late" ] && kill -0 "$job" 2>/dev/null; do wait "$job"; done
+done
+trap '' USR2
+"$rm" -rf "$place"
+case $ended in
+  "$timed_out") echo "boxes: ended by --timeout $seconds" >&2 ;;
+  "$too_much") echo "boxes: ended by --max-output $bytes" >&2 ;;
+esac
+exit "${ended:-$status}"
 """
 # TERM, then KILL for what still runs after so many tenths of a second. A job may not have recorded its group yet.
 const END_JOBS = r"""left=$1
@@ -77,8 +165,8 @@ pure container(id: Str) -> Str {
 
 # Programs such as ssh refuse to run for a user without a name, and no image knows this one. Return the mounts that name it.
 proc accounts(directory: Path, user: Str) -> Result[List[Str], Error] {
-  (directory / "passwd").write(f"root:x:0:0:root:{HOME}:/bin/sh\nboxes:x:{user}::{HOME}:/bin/sh\nnobody:x:65534:65534:nobody:/:/sbin/nologin\n")?
-  (directory / "group").write(f"root:x:0:\nboxes:x:{user.split(":")[1]}:\nnobody:x:65534:\n")?
+  (directory / "passwd").write(f"root:x:0:0:root:{HOME}:/bin/sh\n{ACCOUNT}:x:{user}::{HOME}:/bin/sh\nnobody:x:65534:65534:nobody:/:/sbin/nologin\n")?
+  (directory / "group").write(f"root:x:0:\n{ACCOUNT}:x:{user.split(":")[1]}:\nnobody:x:65534:\n")?
   Ok(["--volume", f"{directory / "passwd"}:/etc/passwd:ro", "--volume", f"{directory / "group"}:/etc/group:ro"])
 }
 
@@ -117,21 +205,35 @@ export proc start(client: Path, id: Str, name: Str, image: Str, directory: Path)
   let home = directory / "home"
   home.mkdir(parents: true)?
   let user = owner(workspace)?
+  # /tmp is a volume so that commands with limits, in containers of their own, share it.
   let _ = answer(client, ["run", "--detach"] + CONFINED + accounts(directory, user)? + [
     "--name", container(id), "--hostname", name, "--user", user, "--workdir", WORKSPACE, "--env", f"HOME={HOME}",
-    "--volume", f"{workspace}:{WORKSPACE}", "--volume", f"{home}:{HOME}", "--entrypoint", "sleep", image, "infinity",
+    "--volume", f"{workspace}:{WORKSPACE}", "--volume", f"{home}:{HOME}", "--volume", "/tmp", "--entrypoint", "sleep", image, "infinity",
   ])?
   Ok()
 }
 
-## End everything in an environment's container and delete it. Succeeds if there is none.
+# The containers in which commands with limits run beside an environment's.
+proc beside(client: Path, id: Str, all: Bool) -> Result[List[Str], Error] {
+  let words = ["ps", "--quiet", "--filter", f"name=^/{container(id)}-"]
+  Ok(answer(client, words + (if all { ["--all"] } else { [] }))?.trim().lines())
+}
+
+## End everything in an environment's container, and in those of its commands with limits, and delete them. Succeeds if
+## there are none.
 export proc remove(client: Path, id: Str) -> Result[Unit, Error] {
-  let _ = answer(client, ["rm", "--force", container(id)])?
+  let limited = beside(client, id, true)?
+  if !limited.is_empty() { let _ = answer(client, ["rm", "--force"] + limited)? }
+  let _ = answer(client, ["rm", "--force", "--volumes", container(id)])?
+  # A command with limits that was starting meanwhile could not join the container, but may still have been made.
+  let late = beside(client, id, true)?
+  if !late.is_empty() { let _ = answer(client, ["rm", "--force"] + late)? }
   Ok()
 }
 
-## Whether anything runs in the container beyond the two processes that keep it open.
+## Whether a command with limits runs, or anything runs in the container beyond the two processes that keep it open.
 export proc busy(client: Path, id: Str) -> Result[Bool, Error] {
+  if !beside(client, id, false)?.is_empty() { return Ok(true) }
   if !running(client, id)? { return Ok(false) }
   Ok(answer(client, ["top", container(id), "-eo", "pid"])?.trim().lines().len() > 3)
 }
@@ -155,6 +257,21 @@ pure reporting_signals(words: List[Str]) -> List[Str] {
 ## The command that runs another one in a container. `terminal` gives it the caller's terminal.
 export pure command(client: Path, id: Str, name: Str, terminal: Bool, argv: List[Str]) -> List[Str] {
   reporting_signals(inside(client, id, name, if terminal { TERMINAL } else { ["--interactive"] }, argv))
+}
+
+## The command that runs another one under limits, in a container of its own that shares the mounts, among them /tmp, and
+## the network of the environment's container, which must run. The command ends with everything it started.
+export proc limited(client: Path, id: Str, name: Str, image: Str, workspace: Path, bounds: limits.Limits, argv: List[Str]) -> Result[List[Str], Error] {
+  let user = owner(workspace)?.split(":")
+  let suffix = hash.sha256(random.bytes(16)?).hex()[0..16]
+  let words = [
+    client.display(), "client", "--host", ENGINE, "run", "--rm", "--interactive", "--name", f"{container(id)}-{suffix}",
+    "--network", f"container:{container(id)}", "--user", "0:0", "--cap-drop", "ALL", "--cap-add", "SETUID", "--cap-add", "SETGID", "--cap-add", "KILL",
+    "--security-opt", "no-new-privileges", "--volumes-from", container(id), "--workdir", WORKSPACE, "--env", f"HOME={HOME}",
+    "--env", f"BOXES_ENVIRONMENT={name}", "--entrypoint", "/bin/sh", image, "-c", LIMITED, "boxes", f"{bounds.seconds ?? 0}", f"{bounds.bytes ?? 0}", user[0], user[1], ACCOUNT,
+    f"{limits.TIMED_OUT}", f"{limits.TOO_MUCH}",
+  ]
+  Ok(reporting_signals(words + argv))
 }
 
 ## The command that opens the image's preferred shell in the caller's terminal. Not a login shell: Alpine's profile would

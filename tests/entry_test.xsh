@@ -19,7 +19,7 @@ test help_goes_to_stdout_and_usage_errors_to_stderr {
 
 test a_redirected_version_is_one_stable_line {
   let out = boxes(["--version"])?
-  assert out.code == 0 and out.stderr == "" and out.stdout == "boxes 0.3.0\n"
+  assert out.code == 0 and out.stderr == "" and out.stdout == "boxes 0.4.0\n"
 }
 
 test infra_refuses_bad_usage_before_it_needs_credentials {

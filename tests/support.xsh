@@ -46,10 +46,27 @@ proc copy_of_boxes(dir: Path) -> Result[Path, Error] {
 
 ## A copy of boxes with a pretended container engine, which runs everything on this machine, in the directory that the
 ## container would mount. It keeps its records in `dir/engine`: `calls`, `image` once that was downloaded, and `up/NAME`
-## for each container. While `down` exists it answers nothing.
+## for each container. While `down` exists it answers nothing. If `racing` exists, the next container removed has a command with
+## limits start beside it, which records its process in `late`. A command with limits runs under the same shell as in a
+## container, with the programs of `dir/engine/bin` first, and everything left in the container's process group ends with
+## that shell. Nothing here has process IDs of its own, so setpriv gives the command a process group of its own and lists
+## it in the container's `proc` instead of /proc, and the shell ends that group rather than one process.
 export proc with_engine(dir: Path) -> Result[Path, Error] {
   let copied = copy_of_boxes(dir)?
   (dir / "engine/up").mkdir(parents: true)?
+  (dir / "engine/bin").mkdir(parents: true)?
+  let setpriv = dir / "engine/bin/setpriv"
+  setpriv.write(r"""#!/bin/sh
+while [ $# -gt 0 ]; do case $1 in --) shift; break ;; -*) shift ;; *) break ;; esac; done
+if command -v setsid >/dev/null; then set -- setsid "$@"; else set -m; fi
+exec 3<&0
+"$@" <&3 3<&- &
+mkdir -p "$BOXES_FAKE_UP/proc/$!"
+printf 'Uid:\t%s\t%s\n' "$(id -u)" "$(id -u)" >"$BOXES_FAKE_UP/proc/$!/status"
+echo $! >>"$BOXES_FAKE_UP/pids"
+wait $! 2>/dev/null
+""")?
+  setpriv.chmod(0o755)?
   let ctrs = copied / ".tools/bin/ctrs"
   ctrs.write(f"#!/bin/sh\nstate='{dir}/engine'\n" + r"""shift 3
 echo "$*" >>"$state/calls"
@@ -57,29 +74,83 @@ echo "$*" >>"$state/calls"
 for last; do :; done
 verb=$1
 shift
+# Like the engine, but on this machine: the words that name places inside name places here instead.
+inside() {
+  for word; do
+    shift
+    case $word in
+      /workspace) word=$PWD ;;
+      /opt/boxes-git/bin/git) word=${0%/*}/git ;;
+      *) word=$(printf '%s.' "$word" | sed -e "s|/tmp/.boxes-job-|$up/job-|g" -e "s|/tmp/boxes\.|$up/limit.|g" -e "s|PATH=/usr/sbin:|PATH=$state/bin:/usr/sbin:|g" -e "s|/proc/|$up/proc/|g" -e 's|"${entry##\*/}"|"-${entry##*/}"|g') word=${word%.} ;;
+    esac
+    set -- "$@" "$word"
+  done
+  BOXES_FAKE_UP=$up
+  export BOXES_FAKE_UP
+  exec "$@"
+}
 case $verb in
   version) ;;
   image) [ -e "$state/image" ] ;;
   pull) touch "$state/image" ;;
-  ps) name=${last#name=^/}; [ ! -d "$state/up/${name%$}" ] || echo running ;;
+  ps)
+    for word; do case $word in name=*) filter=${word#name=^/} ;; esac; done
+    case $filter in
+      *'$') [ ! -d "$state/up/${filter%$}" ] || echo running ;;
+      *) for found in "$state/up/$filter"*; do [ ! -d "$found" ] || echo "${found##*/}"; done ;;
+    esac ;;
   container) echo 172.17.0.9 ;;
   top) echo PID; echo 1; echo 2
     for pid in $(cat "$state/up/$1/pids" 2>/dev/null); do kill -0 "-$pid" 2>/dev/null && echo "$pid"; done; : ;;
   rm)
-    for pid in $(cat "$state/up/$last/pids" 2>/dev/null); do kill -KILL "-$pid" 2>/dev/null; done
-    rm -rf "$state/up/$last" ;;
+    for name; do
+      case $name in --*) continue ;; esac
+      for pid in $(cat "$state/up/$name/pids" 2>/dev/null); do kill -KILL "-$pid" 2>/dev/null; done
+      rm -rf "$state/up/$name"
+      if [ -e "$state/racing" ]; then
+        rm "$state/racing"
+        mkdir "$state/up/$name-late"
+        if command -v setsid >/dev/null; then setsid sleep 300 </dev/null >/dev/null 2>&1 & else set -m; sleep 300 </dev/null >/dev/null 2>&1 & set +m; fi
+        echo $! >"$state/up/$name-late/pids"
+        echo $! >"$state/late"
+      fi
+    done ;;
   run)
-    name=check-$$ workspace=
+    name=check-$$ workspace= detach= entry=
     while [ $# -gt 0 ]; do
       case $1 in
-        --name) name=$2 ;;
-        --volume) case $2 in *:/workspace) workspace=${2%:/workspace} ;; esac ;;
+        --name) name=$2; shift ;;
+        --volume) case $2 in *:/workspace) workspace=${2%:/workspace} ;; esac; shift ;;
+        --volumes-from) workspace=$(cat "$state/up/$2/workspace"); shift ;;
+        --env) case $2 in *=*) export "$2" ;; esac; shift ;;
+        --entrypoint) entry=$2; shift ;;
+        --detach) detach=1 ;;
+        --rm|--interactive|--init) ;;
+        --*) shift ;;
+        *) break ;;
       esac
       shift
     done
     mkdir "$state/up/$name" || { echo "Conflict" >&2; exit 125; }
     echo "$workspace" >"$state/up/$name/workspace"
-    echo "$name" ;;
+    if [ -n "$detach" ]; then echo "$name"; exit 0; fi
+    up=$state/up/$name
+    shift
+    cd "$workspace" || exit 1
+    exec 3<&0
+    if command -v setsid >/dev/null; then set -- setsid "$entry" "$@"; else set -m; set -- "$entry" "$@"; fi
+    (set +m; inside "$@") <&3 3<&- &
+    leader=$!
+    set +m
+    echo "$leader" >>"$up/pids"
+    trap 'kill -HUP "$leader"' HUP
+    trap 'kill -INT "$leader"' INT
+    trap 'kill -TERM "$leader"' TERM
+    status=0
+    while kill -0 "$leader" 2>/dev/null; do wait "$leader" 2>/dev/null; status=$?; done
+    kill -KILL "-$leader" 2>/dev/null
+    rm -rf "$up"
+    exit "$status" ;;
   exec)
     terminal=
     while :; do
@@ -95,20 +166,13 @@ case $verb in
     shift
     [ -d "$up" ] || { echo "No such container" >&2; exit 1; }
     cd "$(cat "$up/workspace")" || exit 1
-    for word; do
-      shift
-      case $word in
-        /workspace) word=$PWD ;;
-        /opt/boxes-git/bin/git) word=${0%/*}/git ;;
-        *) word=$(printf '%s.' "$word" | sed "s|/tmp/.boxes-job-|$up/job-|g") word=${word%.} ;;
-      esac
-      set -- "$@" "$word"
-    done
-    [ -z "$terminal" ] || exec "$@"
+    [ -z "$terminal" ] || inside "$@"
     # Give it a process group of its own, as a container does. macOS has no setsid, and BusyBox's set -m needs a terminal.
+    # Only that group: with job control on in the subshell, its own jobs race to change their groups and say so on stderr.
     if command -v setsid >/dev/null; then set -- setsid "$@"; else set -m; fi
     exec 3<&0
-    "$@" <&3 3<&- &
+    (set +m; inside "$@") <&3 3<&- &
+    set +m
     echo $! >>"$up/pids"
     wait $! ;;
   *) echo "unexpected: $verb" >&2; exit 1 ;;
