@@ -950,7 +950,7 @@ export proc running_environment(data: DataDirectory, programs: Programs, name: S
 export proc limited_command(data: DataDirectory, programs: Programs, found: Environment, bounds: limits.Limits, argv: List[Str]) -> Result[List[Str], Error] {
   var image: Str? = null
   with db = open_to_read(data)? { image = image_of(db, found.id)? }?
-  if let chosen = image { return containers.limited(programs.ctrs, found.id, found.name, chosen, directory_of(data, Environments, found.id), bounds, argv) }
+  if let chosen = image { return containers.limited(programs.ctrs, found.id, found.name, chosen, Path(found.workspace), bounds, argv) }
   Err(LifecycleError.Refused(f"{found.name} does not run in a container"))
 }
 

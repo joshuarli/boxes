@@ -52,11 +52,11 @@ const LIMITED = r"""seconds=$1 bytes=$2 uid=$3 gid=$4 account=$5 timed_out=$6 to
 shift 7
 theirs=$PATH
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
-for tool in cat head mkfifo mktemp sleep tee wc; do
+for tool in cat head mkfifo mktemp rm sleep tee wc; do
   command -v "$tool" >/dev/null || { echo "boxes: a limit needs $tool in the image" >&2; exit 125; }
 done
 cat=$(command -v cat) head=$(command -v head) mkfifo=$(command -v mkfifo) mktemp=$(command -v mktemp)
-sleep=$(command -v sleep) tee=$(command -v tee) wc=$(command -v wc) setpriv=$(command -v setpriv) su=$(command -v su)
+rm=$(command -v rm) sleep=$(command -v sleep) tee=$(command -v tee) wc=$(command -v wc) setpriv=$(command -v setpriv) su=$(command -v su)
 if [ -n "$setpriv" ] && "$setpriv" --reuid=0 --regid=0 --clear-groups "$cat" </dev/null 2>/dev/null; then
   as_owner() { exec "$setpriv" --reuid="$uid" --regid="$gid" --clear-groups -- "$@"; }
 elif [ -n "$su" ]; then
@@ -102,6 +102,7 @@ done
 for job in "$out" "$errors"; do
   while kill -0 "$job" 2>/dev/null; do wait "$job"; done
 done
+"$rm" -rf "$place"
 case $ended in
   "$timed_out") echo "boxes: ended by --timeout $seconds" >&2 ;;
   "$too_much") echo "boxes: ended by --max-output $bytes" >&2 ;;
@@ -143,19 +144,11 @@ pure container(id: Str) -> Str {
   f"boxes-{id}"
 }
 
-# Programs such as ssh refuse to run for a user without a name, and no image knows this one.
-proc accounts(directory: Path, user: Str) -> Result[Unit, Error] {
+# Programs such as ssh refuse to run for a user without a name, and no image knows this one. Return the mounts that name it.
+proc accounts(directory: Path, user: Str) -> Result[List[Str], Error] {
   (directory / "passwd").write(f"root:x:0:0:root:{HOME}:/bin/sh\n{ACCOUNT}:x:{user}::{HOME}:/bin/sh\nnobody:x:65534:65534:nobody:/:/sbin/nologin\n")?
   (directory / "group").write(f"root:x:0:\n{ACCOUNT}:x:{user.split(":")[1]}:\nnobody:x:65534:\n")?
-  Ok()
-}
-
-# What a container of an environment sees of this machine: its workspace, its home directory and the files that name the owner.
-pure mounts(directory: Path) -> List[Str] {
-  [
-    "--volume", f"{directory / "workspace"}:{WORKSPACE}", "--volume", f"{directory / "home"}:{HOME}",
-    "--volume", f"{directory / "passwd"}:/etc/passwd:ro", "--volume", f"{directory / "group"}:/etc/group:ro",
-  ]
+  Ok(["--volume", f"{directory / "passwd"}:/etc/passwd:ro", "--volume", f"{directory / "group"}:/etc/group:ro"])
 }
 
 # Files made inside belong to whoever owns the directory outside.
@@ -193,10 +186,10 @@ export proc start(client: Path, id: Str, name: Str, image: Str, directory: Path)
   let home = directory / "home"
   home.mkdir(parents: true)?
   let user = owner(workspace)?
-  accounts(directory, user)?
-  let _ = answer(client, ["run", "--detach"] + CONFINED + mounts(directory) + [
+  # /tmp is a volume so that commands with limits, in containers of their own, share it.
+  let _ = answer(client, ["run", "--detach"] + CONFINED + accounts(directory, user)? + [
     "--name", container(id), "--hostname", name, "--user", user, "--workdir", WORKSPACE, "--env", f"HOME={HOME}",
-    "--entrypoint", "sleep", image, "infinity",
+    "--volume", f"{workspace}:{WORKSPACE}", "--volume", f"{home}:{HOME}", "--volume", "/tmp", "--entrypoint", "sleep", image, "infinity",
   ])?
   Ok()
 }
@@ -212,7 +205,7 @@ proc beside(client: Path, id: Str, all: Bool) -> Result[List[Str], Error] {
 export proc remove(client: Path, id: Str) -> Result[Unit, Error] {
   let limited = beside(client, id, true)?
   if !limited.is_empty() { let _ = answer(client, ["rm", "--force"] + limited)? }
-  let _ = answer(client, ["rm", "--force", container(id)])?
+  let _ = answer(client, ["rm", "--force", "--volumes", container(id)])?
   Ok()
 }
 
@@ -244,18 +237,16 @@ export pure command(client: Path, id: Str, name: Str, terminal: Bool, argv: List
   reporting_signals(inside(client, id, name, if terminal { TERMINAL } else { ["--interactive"] }, argv))
 }
 
-## The command that runs another one under limits, in a container of its own that shares the workspace, the home
-## directory and the network of the environment's container, which must run. The command ends with everything it started.
-## `directory` holds the environment's files.
-export proc limited(client: Path, id: Str, name: Str, image: Str, directory: Path, bounds: limits.Limits, argv: List[Str]) -> Result[List[Str], Error] {
-  let user = owner(directory / "workspace")?.split(":")
+## The command that runs another one under limits, in a container of its own that shares the mounts, among them /tmp, and
+## the network of the environment's container, which must run. The command ends with everything it started.
+export proc limited(client: Path, id: Str, name: Str, image: Str, workspace: Path, bounds: limits.Limits, argv: List[Str]) -> Result[List[Str], Error] {
+  let user = owner(workspace)?.split(":")
   let suffix = hash.sha256(random.bytes(16)?).hex()[0..16]
   let words = [
     client.display(), "client", "--host", ENGINE, "run", "--rm", "--interactive", "--name", f"{container(id)}-{suffix}",
     "--network", f"container:{container(id)}", "--user", "0:0", "--cap-drop", "ALL", "--cap-add", "SETUID", "--cap-add", "SETGID",
-    "--security-opt", "no-new-privileges", "--workdir", WORKSPACE, "--env", f"HOME={HOME}", "--env", f"BOXES_ENVIRONMENT={name}",
-  ] + mounts(directory) + [
-    "--entrypoint", "/bin/sh", image, "-c", LIMITED, "boxes", f"{bounds.seconds ?? 0}", f"{bounds.bytes ?? 0}", user[0], user[1], ACCOUNT,
+    "--security-opt", "no-new-privileges", "--volumes-from", container(id), "--workdir", WORKSPACE, "--env", f"HOME={HOME}",
+    "--env", f"BOXES_ENVIRONMENT={name}", "--entrypoint", "/bin/sh", image, "-c", LIMITED, "boxes", f"{bounds.seconds ?? 0}", f"{bounds.bytes ?? 0}", user[0], user[1], ACCOUNT,
     f"{limits.TIMED_OUT}", f"{limits.TOO_MUCH}",
   ]
   Ok(reporting_signals(words + argv))

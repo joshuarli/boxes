@@ -269,7 +269,9 @@ test a_command_with_limits_runs_in_a_container_of_its_own_beside_the_environment
     let id = support.names(at.data / "environments")?[0]
     let started = [line for line in (at.engine / "calls").read_text()?.lines() if line.starts_with("run --rm ")][0]
     assert started.starts_with(f"run --rm --interactive --name boxes-{id}-")
-    assert f"--network container:boxes-{id} --user 0:0 --cap-drop ALL --cap-add SETUID --cap-add SETGID --security-opt no-new-privileges " in started
+    assert f"--network container:boxes-{id} --user 0:0 --cap-drop ALL --cap-add SETUID --cap-add SETGID --security-opt no-new-privileges --volumes-from boxes-{id} " in started
+    let environment = [line for line in (at.engine / "calls").read_text()?.lines() if line.starts_with("run --detach --init")][0]
+    assert " --volume /tmp " in environment
     assert containers_up(at)? == 1
   }
 }

@@ -105,7 +105,7 @@ case $verb in
     for pid in $(cat "$state/up/$1/pids" 2>/dev/null); do kill -0 "-$pid" 2>/dev/null && echo "$pid"; done; : ;;
   rm)
     for name; do
-      [ "$name" != --force ] || continue
+      case $name in --*) continue ;; esac
       for pid in $(cat "$state/up/$name/pids" 2>/dev/null); do kill -KILL "-$pid" 2>/dev/null; done
       rm -rf "$state/up/$name"
     done ;;
@@ -115,6 +115,7 @@ case $verb in
       case $1 in
         --name) name=$2; shift ;;
         --volume) case $2 in *:/workspace) workspace=${2%:/workspace} ;; esac; shift ;;
+        --volumes-from) workspace=$(cat "$state/up/$2/workspace"); shift ;;
         --env) case $2 in *=*) export "$2" ;; esac; shift ;;
         --entrypoint) entry=$2; shift ;;
         --detach) detach=1 ;;
