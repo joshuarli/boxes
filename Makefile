@@ -34,9 +34,10 @@ check lint test: TMPDIR := $(TEST_TMPDIR)
 check lint test image image-lock image-qualify: | $(TMPDIR) $(TEST_TMPDIR)
 	@$(BUILDLIB) tools/tasks.xsh run $@
 
-# Hosted runners let only root create a network namespace.
+# Hosted runners let only root create a network namespace. Their sudo-rs cannot keep the whole
+# environment, so keep the variables that locate the runtime make setup cached.
 test-ci:
-	@sudo --preserve-env unshare --net -- sudo --preserve-env --user "$$(id -un)" $(MAKE) test
+	@sudo --preserve-env=RUNNER_TEMP,XDG_CACHE_HOME unshare --net -- sudo --preserve-env=RUNNER_TEMP,XDG_CACHE_HOME --user "$$(id -un)" $(MAKE) test
 
 clean:
 	@rm -rf .tools
