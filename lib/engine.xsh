@@ -354,6 +354,16 @@ proc lock_file(data: DataDirectory, operation: Str) -> Path {
   data.path / "locks" / operation
 }
 
+# Delete the lock of an operation that has ended. One that was undone can be recorded again, with a new lock in the same
+# place, but only in an immediate transaction.
+proc remove_lock(db: SqliteDb, data: DataDirectory, operation: Str) -> Result[Unit, Error] {
+  let alone = !db.in_transaction()?
+  begin(db)? when alone
+  if open_operation(db, operation)? == null { lock_file(data, operation).remove(missing_ok: true)? }
+  db.rollback() when alone
+  Ok()
+}
+
 proc is_held(lock: Path) [fs, error] -> Result[Bool, Error] {
   if !lock.exists()? { return Ok(false) }
   match fs.lock(lock, shared: true, nonblocking: true) {
@@ -370,7 +380,7 @@ proc settle_operation(db: SqliteDb, data: DataDirectory, programs: Programs, fou
     Err(is WouldBlock) => Ok(false)
     Err(failure) => Err(failure)
     Ok(_) => {
-      defer lock.remove()
+      defer remove_lock(db, data, found.id)
       if open_operation(db, found.id)? == null { return Ok(true) }
       match found.kind {
         New | Fork | Save => { undo(db, data, programs, found)? }
@@ -493,6 +503,11 @@ proc numbered_names(db: SqliteDb, base: Str, number: Int) -> Result[List[Str], E
   Ok(names)
 }
 
+# Whether an attempt still has the names that it recorded.
+proc has_claims(db: SqliteDb, operation: Operation) -> Result[Bool, Error] {
+  Ok(!db.query("SELECT 1 FROM claims WHERE operation_id = ? AND id = ?", [operation.id, operation.claims[0].id])?.rows.is_empty())
+}
+
 # Copy a source's files for every claim, and refuse if they changed before the last copy was complete.
 proc copy_files(data: DataDirectory, source: Source, origin: Origin, claims: List[Claim], full: Bool) -> Result[Unit, Error] {
   let from = directory_of(data, source.subject, origin.id) / "workspace"
@@ -542,6 +557,11 @@ proc complete(db: SqliteDb, data: DataDirectory, programs: Programs, operation: 
   }
   after("files")?
   begin(db)?
+  if !has_claims(db, operation)? {
+    db.rollback()
+    for claim in operation.claims { delete_files(data, programs, claim)? }
+    return Err(LifecycleError.Refused("another command undid this one while it ran; run it again"))
+  }
   if let CopyOf(source) = basis {
     if copyable(db, data, programs, source)?.id != origin.id {
       return Err(LifecycleError.Refused(f"another command replaced {source.name}"))
@@ -568,7 +588,7 @@ proc complete(db: SqliteDb, data: DataDirectory, programs: Programs, operation: 
 # Runs when making something fails or is interrupted, which can also happen just after it was recorded.
 proc undo_unrecorded(db: SqliteDb, data: DataDirectory, programs: Programs, operation: Operation) -> Result[Unit, Error] {
   if db.in_transaction() { db.rollback() }
-  if open_operation(db, operation.id)? != null { undo(db, data, programs, operation)? }
+  if has_claims(db, operation)? { undo(db, data, programs, operation)? }
   Ok()
 }
 
@@ -602,7 +622,7 @@ proc make(
   if overtaken(db, id)? { return make(db, data, programs, id, kind, wanted, basis, full, after) }
   delete_stale_locks(db, data)?
   let held = fs.lock(lock)?
-  defer lock.remove()
+  defer remove_lock(db, data, id)
   let origin = match basis {
     Blank(given) => given
     CopyOf(source) => copyable(db, data, programs, source)?
@@ -672,17 +692,21 @@ export proc save(data: DataDirectory, name: Str, snapshot: Str, full: Bool, prog
 export proc forget(data: DataDirectory, name: Str, programs: Programs, id: Str, after: AfterStep) -> Result[Unit, Error] {
   with db = open_existing(data, Snapshots, name)? {
     if carried_out(db, data, programs, id)? != null { return Ok() }
-    let settled = settle(db, data, programs, id, Snapshots, name)?
+    # Whatever gets this name from now on is not what the caller meant.
+    let snapshot_id = id_of(db, Snapshots, name)?
+    if settle(db, data, programs, id, Snapshots, name)? == Forget { return Ok() }
+    if snapshot_id == null {
+      if carried_out(db, data, programs, id)? != null { return Ok() }
+      return Err(missing(Snapshots, name))
+    }
     let lock = lock_file(data, id)
     begin(db)?
     if overtaken(db, id)? { return forget(data, name, programs, id, after) }
     delete_stale_locks(db, data)?
     let held = fs.lock(lock)?
-    defer lock.remove()
-    let snapshot_id = id_of(db, Snapshots, name)?
-    if snapshot_id == null {
-      if settled == Forget or carried_out(db, data, programs, id)? != null { return Ok() }
-      return Err(missing(Snapshots, name))
+    defer remove_lock(db, data, id)
+    if id_of(db, Snapshots, name)? != snapshot_id {
+      return Err(LifecycleError.Refused(f"another command removed snapshot {name}"))
     }
     let operation = Operation(id:, kind: Forget, claims: [Claim(subject: Snapshots, name:, id: snapshot_id)])
     record(db, operation)?
@@ -719,17 +743,20 @@ proc unsaved(db: SqliteDb, data: DataDirectory, programs: Programs, id: Str) -> 
 export proc remove(data: DataDirectory, name: Str, discard: Bool, programs: Programs, id: Str, after: AfterStep) -> Result[Unit, Error] {
   with db = open_existing(data, Environments, name)? {
     if carried_out(db, data, programs, id)? != null { return Ok() }
-    let settled = settle(db, data, programs, id, Environments, name)?
+    # Whatever gets this name from now on is not what the caller meant.
     let environment_id = id_of(db, Environments, name)?
+    if settle(db, data, programs, id, Environments, name)? == Remove { return Ok() }
     if environment_id == null {
-      if settled == Remove or carried_out(db, data, programs, id)? != null { return Ok() }
+      if carried_out(db, data, programs, id)? != null { return Ok() }
       return Err(missing(Environments, name))
     }
     if !discard {
       let checked = unsaved(db, data, programs, environment_id)
-      # The files may have been vanishing under another command meanwhile. Then nothing was learned, so start again.
-      if id_of(db, Environments, name)? != environment_id or operation_on(db, Environments, name)? != null {
-        return remove(data, name, discard, programs, id, after)
+      # The files may have been vanishing under another command meanwhile. Then nothing was learned.
+      if settle(db, data, programs, id, Environments, name)? == Remove { return Ok() }
+      if id_of(db, Environments, name)? != environment_id {
+        if carried_out(db, data, programs, id)? != null { return Ok() }
+        return Err(LifecycleError.Refused(f"another command removed {name}"))
       }
       let reason = checked?
       if reason != null {
@@ -742,7 +769,7 @@ export proc remove(data: DataDirectory, name: Str, discard: Bool, programs: Prog
     if overtaken(db, id)? { return remove(data, name, discard, programs, id, after) }
     delete_stale_locks(db, data)?
     let held = fs.lock(lock)?
-    defer lock.remove()
+    defer remove_lock(db, data, id)
     if id_of(db, Environments, name)? != environment_id {
       return Err(LifecycleError.Refused(f"another command removed {name}"))
     }
@@ -768,16 +795,16 @@ export proc remove(data: DataDirectory, name: Str, discard: Bool, programs: Prog
 export proc stop(data: DataDirectory, name: Str, programs: Programs, id: Str, after: AfterStep) -> Result[Unit, Error] {
   with db = open_existing(data, Environments, name)? {
     if carried_out(db, data, programs, id)? != null { return Ok() }
-    let _ = settle(db, data, programs, id, Environments, name)?
     let environment_id = id_of(db, Environments, name)?
-    if environment_id == null { return Err(missing(Environments, name)) }
+    let settled = settle(db, data, programs, id, Environments, name)?
+    if environment_id == null or settled == Remove { return Err(missing(Environments, name)) }
     let operation = Operation(id:, kind: Stop, claims: [Claim(subject: Environments, name:, id: environment_id)])
     let lock = lock_file(data, operation.id)
     begin(db)?
     if overtaken(db, id)? { return stop(data, name, programs, id, after) }
     delete_stale_locks(db, data)?
     let held = fs.lock(lock)?
-    defer lock.remove()
+    defer remove_lock(db, data, id)
     if id_of(db, Environments, name)? != environment_id {
       return Err(LifecycleError.Refused(f"another command removed {name}"))
     }
@@ -976,6 +1003,13 @@ export proc job_log(data: DataDirectory, name: Str, number: Int) -> Result[Path,
   Ok(job_directory(data, environment(data, name)?.id, number) / "log")
 }
 
+proc begin_job(data: DataDirectory, programs: Programs, found: Environment, number: Int, argv: List[Str]) -> Result[Unit, Error] {
+  let words = if found.isolation == templates.Container { containers.job(programs.ctrs, found.id, found.name, number, argv) } else { argv }
+  cd (Path(found.workspace)) {
+    env ({BOXES_ENVIRONMENT: found.name}) { sessions.start(programs.tmux, job_socket(data, found.id, number), job_directory(data, found.id, number), words)? }?
+  }
+}
+
 ## Start a command that keeps running after this one ends, and return its number.
 export proc start_job(data: DataDirectory, programs: Programs, name: Str, argv: List[Str], id: Str) -> Result[Int, Error] {
   var number = 0
@@ -983,7 +1017,11 @@ export proc start_job(data: DataDirectory, programs: Programs, name: Str, argv: 
     let before = carried_out(db, data, programs, id)?
     if before != null {
       let environment_id = id_of(db, Environments, name)?
-      if environment_id != null { wait_until_started(job_directory(data, environment_id, before.parse_int()?))? }
+      if environment_id != null {
+        # The environment may have been replaced since by one without this job.
+        let directory = job_directory(data, environment_id, before.parse_int()?)
+        wait_until_started(directory)? when directory.exists()?
+      }
       # Its record is gone if the job could not be started after all.
       if carried_out(db, data, programs, id)? != null { return before.parse_int() }
     }
@@ -1006,11 +1044,7 @@ export proc start_job(data: DataDirectory, programs: Programs, name: Str, argv: 
       [id, f"{Detach}", f"{number}", time.now(), time.now()],
     )?
     db.commit()
-    let words = if found.isolation == templates.Container { containers.job(programs.ctrs, found.id, name, number, argv) } else { argv }
-    let started = cd (Path(found.workspace)) {
-      env ({BOXES_ENVIRONMENT: name}) { sessions.start(programs.tmux, job_socket(data, found.id, number), directory, words)? }?
-    }
-    if let Err(failure) = started {
+    if let Err(failure) = begin_job(data, programs, found, number, argv) {
       let _ = db.execute("DELETE FROM jobs WHERE environment_id = ? AND number = ?", [found.id, number])?
       let _ = db.execute("DELETE FROM operations WHERE id = ?", [id])?
       return Err(failure)
@@ -1022,10 +1056,10 @@ export proc start_job(data: DataDirectory, programs: Programs, name: Str, argv: 
 
 ## End a running job. Succeeds if it was already ended this way.
 export proc kill_job(data: DataDirectory, programs: Programs, name: Str, number: Int) -> Result[Unit, Error] {
+  let id = environment(data, name)?.id
   let found = job(data, programs, name, number)?
   if found.state == Killed { return Ok() }
   if found.state != Running { return Err(LifecycleError.Refused(f"job {number} of {name} is not running")) }
-  let id = environment(data, name)?.id
   wait_until_started(job_directory(data, id, number))?
   with db = open_existing(data, Environments, name)? { mark_killed(db, id, number)? }?
   end_jobs(data, programs, id, [job_socket(data, id, number)])

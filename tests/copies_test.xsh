@@ -184,7 +184,7 @@ test copying_refuses_while_a_job_runs_or_files_change {
     assert "job 1 is running" in support.boxes(data, ["snapshot", "save", "box", "--name", "s"])?.stderr
     let _ = support.succeed(data, ["stop", "box"])?
     let file = workspace(data, "box")? / "file"
-    run sh -c "(while [ ! -e \"$1\" ]; do echo >>\"$0\" || break; done; : >\"$2\") >/dev/null 2>&1 &" $file (dir / "enough") (dir / "ended")
+    run sh -c r"""(i=0; while [ ! -e "$1" ] && [ $i -lt 20000000 ]; do echo >>"$0" || break; i=$((i+1)); done; : >"$2") >/dev/null 2>&1 &""" $file (dir / "enough") (dir / "ended")
     # On a busy machine nothing may be written during a copy, which is then good.
     var refused = support.boxes(data, ["fork", "box", "--name", "twin"] + full)?
     for _i in range(20) {
