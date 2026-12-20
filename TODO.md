@@ -7,8 +7,8 @@ Next: 26
 
 - **Area:** Infrastructure / image
 - **Where:** image/; docs/rfc/BOX-1-alpine-image.md
-- **Problem:** The image is built from a lock and qualified offline, but it is not ready to replace the host. `boxes` is not on it, so nothing sets BOXES_DATA to the data disk or refuses to run without it. Google's import, its IPv4 and IPv6 leases and its MTU have never been tried, and an image without a working network locks everybody out, because no account has a password.
-- **Recommendation:** Put `boxes` and its pinned tools on the image, set BOXES_DATA to /var/lib/boxes, and add the refusal without a data disk to `make image-qualify`. Then import the image and boot it on a throwaway instance, log in with the real key over IPv6, and delete the instance and the image. Do not touch the live VM in this ticket.
+- **Problem:** The image is built from a lock with boxes on it and qualified offline, but Google's import, its IPv4 and IPv6 leases and its MTU have never been tried. An image without a working network locks everybody out, because no account has a password.
+- **Recommendation:** Import the image and boot it on a throwaway instance, log in with the real key over IPv6, run boxes there, and delete the instance and the image. This costs money, so Joshua approves it first. Do not touch the live VM in this ticket.
 - **Fix with:** none
 - **Effort:** M
 - **Design:** docs/rfc/BOX-1-alpine-image.md
