@@ -1,5 +1,5 @@
 Prefix: BOX
-Next: 20
+Next: 22
 
 # TODO
 
@@ -41,7 +41,7 @@ Next: 20
 - **Recommendation:** In usr, after its VM test moves to Buildlib vm.xsh, add a command that builds a provisioned server disk from a package lock, and a minimal control-plane profile. Coordinate with the fleet virtualization campaign, which is changing the same files.
 - **Fix with:** none
 - **Effort:** L
-- **Blocked by:** external: usr adopts vm.xsh in the fleet virtualization campaign
+- **Blocked by:** joshuarli/usr#247
 
 ### BOX-12 · P2 · Measure copy-on-write storage and VM forks
 
@@ -50,6 +50,15 @@ Next: 20
 - **Problem:** Forks need a filesystem that can clone and a VM backend, and neither is chosen. Threadripper's root is ext4, which cannot clone. The fleet has paused SmolVM changes and plans its own microVM comparison.
 - **Recommendation:** On a disposable XFS volume on Threadripper, measure cloning a real workspace against a full copy, and QCOW2 overlays for six VM forks: time, disk and memory. Give the results to the fleet comparison instead of choosing a backend separately.
 - **Fix with:** make-it-fast
+- **Effort:** M
+
+### BOX-20 · P2 · Run a coding agent inside an environment
+
+- **Area:** Core product / agents
+- **Where:** templates/; docs/rfc/BOX-5-lifecycle.md; ~/usr
+- **Problem:** No agent has worked in an environment yet. An agent in a container gets none of the machine's configuration or credentials, and nobody has tried what it then lacks.
+- **Recommendation:** Do one real fleet task with a usr agent in a native environment, then one in a container, both as detached jobs on Threadripper. Record what was missing, and fix that before designing `usr swarm --boxes`. Never copy a credential into an environment silently.
+- **Fix with:** none
 - **Effort:** M
 
 ### BOX-10 · P3 · Turn Secure Boot back on
@@ -71,12 +80,12 @@ Next: 20
 - **Fix with:** none
 - **Effort:** M
 
-### BOX-18 · P3 · End a host's log followers when the client disappears
+### BOX-21 · P3 · Offer a small container template and try arm64
 
-- **Area:** CLI / remote
-- **Where:** bin/boxes.xsh pause; lib/remote.xsh
-- **Problem:** Tailscale's SSH server keeps a command's output pipe open after the client is gone, so jobs logs -f and jobs wait on the host poll until the job ends. Each uses about 16 MiB, which matters on the 1 GiB control host.
-- **Recommendation:** Let the client ask for a bounded wait and ask again, so an abandoned one ends by itself within a minute. Check first whether a newer Tailscale closes the pipe.
+- **Area:** Core product / containers
+- **Where:** templates/container.toml; lib/containers.xsh
+- **Problem:** The only container template downloads a 660 MB image with a full C toolchain, also for work that needs none. No container has been run on arm64.
+- **Recommendation:** Add a template on the fleet's pinned plain Alpine image if its tools are enough for a real task, and run both templates once on arm64 through ctrs on a Mac.
 - **Fix with:** none
 - **Effort:** S
 
@@ -88,3 +97,4 @@ Next: 20
 - **Recommendation:** File the gap in python-build. When a release accepts that option and gcloud supports its Python version, drop the gcloud-python pin for the Buildlib cpython tool.
 - **Fix with:** none
 - **Effort:** S
+

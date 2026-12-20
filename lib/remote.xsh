@@ -31,6 +31,22 @@ pure remote_command(script: Str, words: List[Str]) -> Str {
   "exec " + (["sh", "-c", script, "boxes"] + words |> map { |word| shlex.quote(word) }).join(" ")
 }
 
+## Give this process, and the ssh that it starts, an input that stays open and silent. On the host it ends only when
+## the connection does, which is how a command that waits there learns that nobody is waiting here: Tailscale's SSH
+## server keeps the command's output open.
+export proc hold_input() -> Result[Unit, Error] {
+  tempdir dir {
+    let pipe = dir / "input"
+    fs.mkfifo(pipe, 0o600)?
+    # Open for reading and writing, so it has a writer for as long as ssh has it.
+    let fd = unix.open_fd(pipe, write: true)?
+    unix.set_fd_flags(fd, [])?
+    unix.dup_fd(fd, 0)?
+    unix.close_fd(fd)?
+  }
+  Ok()
+}
+
 # The complete answer, or null when the connection ended before it arrived.
 pure complete(out: Str, errors: Str) -> Answer? {
   let parts = out.split(BEGAN)
@@ -47,6 +63,7 @@ pure complete(out: Str, errors: Str) -> Answer? {
 ## Run a command on a host and return its whole answer. Repeats it when the connection is lost, so the command
 ## must be one that changes nothing or carries an operation ID.
 export proc call(ssh: Path, host: Str, words: List[Str]) -> Result[Answer, Error] {
+  hold_input()?
   let command = remote_command("echo 'boxes began'\n(" + FIND + r"""exec "$boxes" "$@")
 printf '\nboxes ended %s\n' "$?" """, words)
   let local_command = f"LocalCommand=echo {CONNECTED}"
@@ -54,7 +71,7 @@ printf '\nboxes ended %s\n' "$?" """, words)
   var reached = false
   while true {
     let began = time.now()
-    let out = run.capture --text $ssh @OPTIONS -o PermitLocalCommand=yes -o $local_command -n -T -- $host $command
+    let out = run.capture --text $ssh @OPTIONS -o PermitLocalCommand=yes -o $local_command -T -- $host $command
     let answer = complete(out.stdout, out.stderr)
     if answer != null { return Ok(answer) }
     reached = reached or CONNECTED in out.stdout

@@ -118,7 +118,8 @@ esac
 
 ## A copy of boxes whose ssh reaches a pretended host: this machine, with a home and data of its own below `dir`.
 ## Each line of `dir/plan` spoils one connection: `refuse` never connects, `lose` drops the answer once the
-## command has ended, and `cut` drops the connection while the command goes on running.
+## command has ended, and `cut` drops the connection while the command goes on running. `hold` writes the process IDs of
+## ssh and the command to `dir/ssh` and `dir/host`, so that a test can end the connection.
 export proc client(dir: Path) -> Result[Path, Error] {
   let copied = copy_of_boxes(dir)?
   (dir / "home/.local/bin").mkdir(parents: true)?
@@ -134,6 +135,11 @@ case $plan in
   refuse) echo "ssh: no route to host" >&2; exit 255 ;;
   lose) echo "boxes connected"; sh -c "$last" >/dev/null 2>&1; echo "ssh: connection reset" >&2; exit 255 ;;
   cut) echo "boxes connected"; sh -c "$last" >/dev/null 2>&1 & exit 255 ;;
+  hold)
+    rm -f "$dir/wire"; mkfifo "$dir/wire"
+    sh -c "$last" <"$dir/wire" &
+    echo $! >"$dir/host"; echo $$ >"$dir/ssh"
+    exec cat >"$dir/wire" ;;
   *) exec sh -c "$last" ;;
 esac
 """)?

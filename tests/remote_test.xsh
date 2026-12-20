@@ -45,7 +45,7 @@ test commands_act_on_the_host_and_pass_through {
     assert missing.code == 1 and missing.stderr == "boxes: there is no environment gone; see: boxes ls\n"
     spoil(far, [])?
     assert there(far, ["connect", "box"])? == support.Outcome(code: 1, stdout: "", stderr: "boxes: connect needs a terminal\n")
-    assert succeed(far, ["--version"])? == "boxes 0.2.0\n" and there(far, ["frobnicate"])?.code == 2 and calls(far)? == 0
+    assert succeed(far, ["--version"])? == "boxes 0.3.0\n" and there(far, ["frobnicate"])?.code == 2 and calls(far)? == 0
   }
 }
 
@@ -55,15 +55,15 @@ test a_host_with_another_version_does_nothing {
     let far = connected(dir)?
     let _ = succeed(far, ["new", "box", "--template", "native"])?
     let entry = far.client / "bin/boxes.xsh"
-    entry.write(entry.read_text()?.replace("\"0.2.0\"", with: "\"0.3.0\""))?
+    entry.write(entry.read_text()?.replace("\"0.3.0\"", with: "\"0.4.0\""))?
     for argv in [["rm", "box"], ["ls"], ["exec", "box", "--", "touch", "made"], ["forward", "box", "8080:80"]] {
       let refused = there(far, argv)?
       assert refused.code == 125 and refused.stdout == ""
-      assert refused.stderr == "boxes: this machine has boxes 0.2.0, and the command came from 0.3.0. In the older checkout, run: git pull && make setup\n"
+      assert refused.stderr == "boxes: this machine has boxes 0.3.0, and the command came from 0.4.0. In the older checkout, run: git pull && make setup\n"
     }
     assert support.succeed(far.data, ["exec", "box", "--", "ls"])? == ""
     let report = there(far, ["doctor"])?
-    assert report.code == 1 and "far has boxes 0.2.0, and this machine has boxes 0.3.0" in report.stdout
+    assert report.code == 1 and "far has boxes 0.3.0, and this machine has boxes 0.4.0" in report.stdout
   }
 }
 
@@ -120,6 +120,27 @@ test a_host_that_was_never_reached_is_not_tried_again {
     spoil(far, ["refuse"])?
     let refused = there(far, ["new", "box", "--template", "native"])?
     assert refused.code == 255 and refused.stderr == "boxes: far: ssh: no route to host\n" and calls(far)? == 1
+  }
+}
+
+# Killing the pretended ssh leaves the host's command running with its output still open, as Tailscale's SSH server does.
+test a_host_stops_waiting_when_the_client_is_gone {
+  tempdir dir {
+    let far = connected(dir)?
+    let _ = succeed(far, ["new", "box", "--template", "native"])?
+    let number = succeed(far, ["exec", "--detach", "box", "--", "sh", "-c", "echo ready; sleep 300"])?.trim()
+    for argv in [["jobs", "logs", "box", number, "-f"], ["jobs", "wait", "box", number]] {
+      spoil(far, ["hold"])?
+      let entry = far.client / "bin/boxes"
+      let script = r""""$@" >/dev/null 2>&1 & p=$!; n=0; while [ ! -s "$D/ssh" ]; do sleep 0.05; n=$((n+1)); [ $n -lt 200 ] || exit 2; done
+sleep 1; kill -0 "$(cat "$D/host")" || exit 3; kill -KILL $p "$(cat "$D/ssh")"; wait $p; exit 0"""
+      let out = env ({BOXES_HOST: "far", BOXES_DATA: far.dir / "absent", D: dir}) { run.capture --text sh -c $script sh $entry @argv }?
+      assert out.status.exit_code()? == 0, out.stderr
+      support.disappears(dir / "host")?
+      for name in ["ssh", "host"] { (dir / name).remove()? }
+    }
+    assert succeed(far, ["jobs", "ls", "box"])?.starts_with("1  running")
+    let _ = succeed(far, ["stop", "box"])?
   }
 }
 

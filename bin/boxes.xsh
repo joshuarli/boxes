@@ -8,7 +8,7 @@ use remote
 use templates
 
 # Two machines work together only with the same version, so raise it whenever what one sends the other changes.
-const VERSION = "0.2.0"
+const VERSION = "0.3.0"
 const SCHEMA = 1
 # The status env, nohup and container runtimes use for their own failure, as opposed to the command's.
 const EXEC_FAILED = 125
@@ -158,9 +158,11 @@ proc run_jobs_list(selected: options.InspectOptions) -> Result[Int, Error] {
   Ok(0)
 }
 
-# Wait before looking again. Returns false if nobody reads the output any more: a lost connection sends no signal.
+# Wait before looking again. Returns false if nobody is there any more, since a lost connection sends no signal. Then
+# nobody reads the output, or the input has ended that another machine's boxes holds open; see remote.hold_input.
 proc pause() -> Result[Bool, Error] {
-  Ok(unix.poll_fds([{fd: 1, events: []}], timeout: POLL)?.is_empty())
+  let input = if invocation.client == "" { [] } else { [{fd: 0, events: ["readable"]}] }
+  Ok(unix.poll_fds([{fd: 1, events: []}] + input, timeout: POLL)?.is_empty())
 }
 
 proc copy_new(fd: Int) -> Result[Unit, Error] {
@@ -304,6 +306,10 @@ pure repeated_by_hand() -> Str {
 # Run the command on the host that the invocation names.
 proc run_there() -> Result[Int, Error] {
   if transport == options.Attached {
+    if invocation.request is options.JobsLogs(_) {
+      remote.hold_input()?
+      return Ok(start(remote.attached(pinned_ssh()?, invocation.host, ["--client", VERSION] + invocation.words, false)))
+    }
     return Ok(start(remote.attached(pinned_ssh()?, invocation.host, ["--client", VERSION] + invocation.words, unix.isatty(0) and unix.isatty(1))))
   }
   let words = ["--client", VERSION] + (if transport == options.Recorded { ["--operation", operation] } else { [] }) + invocation.words
