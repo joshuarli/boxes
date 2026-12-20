@@ -13,7 +13,7 @@ proc die_at(step: Str) -> Result[Unit, Error] {
 cli main(action: Str, directory: Path, name: Str, _step: Str, _signal: Str, operation: Str) {
   let data = engine.DataDirectory(path: directory, explicit: true)
   let root = process.script_path()?.resolve()?.parent().parent()
-  let programs = engine.Programs(git: root / ".tools/bin/git", tmux: root / ".tools/bin/tmux")
+  let programs = engine.programs_in(root / ".tools/bin")
   match action {
     "new" => engine.create(data, name, templates.load(root / "templates", "native")?, programs, operation, die_at)?
     "fork" => { let _ = engine.fork(data, name, engine.Numbered(6), true, programs, operation, die_at)? }

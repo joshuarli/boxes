@@ -20,17 +20,6 @@ proc detach_and_wait(data: Path, argv: List[Str]) -> Result[Str, Error] {
   Ok(number)
 }
 
-# Wait until a process is gone. One that has ended still answers until init collects it.
-proc disappears(pid_file: Path) -> Result[Unit, Error] {
-  let pid = pid_file.read_text()?.trim().parse_int()?
-  for _i in range(100) {
-    if process.kill(pid, "0") is Err(_) { return Ok() }
-    time.sleep(50ms)?
-  }
-  test.fail(f"process {pid} is still there")
-  Ok()
-}
-
 test a_job_keeps_its_output_and_status {
   tempdir dir {
     let data = make(dir)?
@@ -100,7 +89,7 @@ test kill_ends_the_whole_job_and_says_so {
     time.sleep(50ms)?
     let _ = support.succeed(data, ["jobs", "kill", "box", number])?
     assert support.succeed(data, ["jobs", "ls", "box"])?.starts_with("1  killed 143  ")
-    disappears(child)?
+    support.disappears(child)?
     let _ = support.succeed(data, ["jobs", "kill", "box", number])?
     let ended = detach(data, ["true"])?
     assert support.boxes(data, ["jobs", "wait", "box", ended])?.code == 0
@@ -144,7 +133,7 @@ test a_background_process_that_outlives_its_job_is_killed_too {
     support.appears(dir / "pid")?
     sessions.end_jobs(tmux, [dir / "s"], 300)?
     assert (dir / "status").read_text()? == "143\n"
-    disappears(dir / "pid")?
+    support.disappears(dir / "pid")?
   }
 }
 
@@ -210,7 +199,7 @@ test rm_refuses_a_running_job_unless_told_to_end_it {
     support.killed_after("rm", data, "recorded")?
     let _ = support.succeed(data, ["rm", "box"])?
     assert support.names(data / "environments")? == [] and support.names(data / "tmux")? == []
-    disappears(dir / "pid")?
+    support.disappears(dir / "pid")?
   }
 }
 

@@ -15,7 +15,12 @@ export proc data_directory(dir: Path) -> Result[Path, Error] {
 
 ## Run boxes and report how it ended.
 export proc boxes(data: Path, argv: List[Str]) -> Result[Outcome, Error] {
-  let entry = fs.cwd()? / "bin/boxes"
+  boxes_of(fs.cwd()?, data, argv)
+}
+
+## Run the boxes of another checkout and report how it ended.
+export proc boxes_of(root: Path, data: Path, argv: List[Str]) -> Result[Outcome, Error] {
+  let entry = root / "bin/boxes"
   let out = env ({BOXES_DATA: data}) { run.capture --text $entry @argv }?
   Ok(Outcome(code: out.status.exit_code()?, stdout: out.stdout, stderr: out.stderr))
 }
@@ -27,17 +32,97 @@ export proc succeed(data: Path, argv: List[Str]) -> Result[Str, Error] {
   Ok(out.stdout)
 }
 
-## A copy of boxes whose ssh reaches a pretended host: this machine, with a home and data of its own below `dir`.
-## Each line of `dir/plan` spoils one connection: `refuse` never connects, `lose` drops the answer once the
-## command has ended, and `cut` drops the connection while the command goes on running.
-export proc client(dir: Path) -> Result[Path, Error] {
+# A copy of boxes with its own `.tools/bin`, in which a test can replace a program.
+proc copy_of_boxes(dir: Path) -> Result[Path, Error] {
   let root = fs.cwd()?
   let copied = dir / "client"
   for name in ["bin", "lib", "templates"] { let _ = fs.copy_tree(root / name, copied / name, parents: true)? }
   (copied / ".tools/bin").mkdir(parents: true)?
   for name in ["xsh", "git", "tmux"] { fs.symlink((root / ".tools/bin" / name).resolve()?, copied / ".tools/bin" / name)? }
+  Ok(copied)
+}
+
+## A copy of boxes with a pretended container engine, which runs everything on this machine, in the directory that the
+## container would mount. It keeps its records in `dir/engine`: `calls`, `image` once that was downloaded, and `up/NAME`
+## for each container. While `down` exists it answers nothing.
+export proc with_engine(dir: Path) -> Result[Path, Error] {
+  let copied = copy_of_boxes(dir)?
+  (dir / "engine/up").mkdir(parents: true)?
+  let ctrs = copied / ".tools/bin/ctrs"
+  ctrs.write(f"#!/bin/sh\nstate='{dir}/engine'\n" + r"""shift 3
+echo "$*" >>"$state/calls"
+[ ! -e "$state/down" ] || { echo "cannot connect" >&2; exit 1; }
+for last; do :; done
+verb=$1
+shift
+case $verb in
+  version) ;;
+  image) [ -e "$state/image" ] ;;
+  pull) touch "$state/image" ;;
+  ps) name=${last#name=^/}; [ ! -d "$state/up/${name%$}" ] || echo running ;;
+  container) echo 172.17.0.9 ;;
+  top) echo PID; echo 1; echo 2
+    for pid in $(cat "$state/up/$1/pids" 2>/dev/null); do kill -0 "-$pid" 2>/dev/null && echo "$pid"; done; : ;;
+  rm)
+    for pid in $(cat "$state/up/$last/pids" 2>/dev/null); do kill -KILL "-$pid" 2>/dev/null; done
+    rm -rf "$state/up/$last" ;;
+  run)
+    name=check-$$ workspace=
+    while [ $# -gt 0 ]; do
+      case $1 in
+        --name) name=$2 ;;
+        --volume) case $2 in *:/workspace) workspace=${2%:/workspace} ;; esac ;;
+      esac
+      shift
+    done
+    mkdir "$state/up/$name" || { echo "Conflict" >&2; exit 125; }
+    echo "$workspace" >"$state/up/$name/workspace"
+    echo "$name" ;;
+  exec)
+    terminal=
+    while :; do
+      case $1 in
+        --tty) terminal=1; shift ;;
+        --env) case $2 in *=*) export "$2" ;; esac; shift 2 ;;
+        --detach-keys) shift 2 ;;
+        --*) shift ;;
+        *) break ;;
+      esac
+    done
+    up=$state/up/$1
+    shift
+    [ -d "$up" ] || { echo "No such container" >&2; exit 1; }
+    cd "$(cat "$up/workspace")" || exit 1
+    for word; do
+      shift
+      case $word in
+        /workspace) word=$PWD ;;
+        /opt/boxes-git/bin/git) word=${0%/*}/git ;;
+        *) word=$(printf '%s.' "$word" | sed "s|/tmp/.boxes-job-|$up/job-|g") word=${word%.} ;;
+      esac
+      set -- "$@" "$word"
+    done
+    [ -z "$terminal" ] || exec "$@"
+    # Give it a process group of its own, as a container does. macOS has no setsid, and BusyBox's set -m needs a terminal.
+    if command -v setsid >/dev/null; then set -- setsid "$@"; else set -m; fi
+    exec 3<&0
+    "$@" <&3 3<&- &
+    echo $! >>"$up/pids"
+    wait $! ;;
+  *) echo "unexpected: $verb" >&2; exit 1 ;;
+esac
+""")?
+  ctrs.chmod(0o755)?
+  Ok(copied)
+}
+
+## A copy of boxes whose ssh reaches a pretended host: this machine, with a home and data of its own below `dir`.
+## Each line of `dir/plan` spoils one connection: `refuse` never connects, `lose` drops the answer once the
+## command has ended, and `cut` drops the connection while the command goes on running.
+export proc client(dir: Path) -> Result[Path, Error] {
+  let copied = copy_of_boxes(dir)?
   (dir / "home/.local/bin").mkdir(parents: true)?
-  fs.symlink(root / "bin/boxes", dir / "home/.local/bin/boxes")?
+  fs.symlink(fs.cwd()? / "bin/boxes", dir / "home/.local/bin/boxes")?
   let ssh = copied / ".tools/bin/ssh"
   ssh.write(f"#!/bin/sh\ndir='{dir}'\n" + r"""[ "$1" = -V ] && { echo OpenSSH_fake >&2; exit 0; }
 echo call >>"$dir/calls"
@@ -87,6 +172,17 @@ export proc appears(target: Path) -> Result[Unit, Error] {
     time.sleep(50ms)?
   }
   test.fail(f"{target} did not appear")
+  Ok()
+}
+
+## Wait until the process whose ID a file holds is gone. One that has ended still answers until init collects it.
+export proc disappears(pid_file: Path) -> Result[Unit, Error] {
+  let pid = pid_file.read_text()?.trim().parse_int()?
+  for _i in range(100) {
+    if process.kill(pid, "0") is Err(_) { return Ok() }
+    time.sleep(50ms)?
+  }
+  test.fail(f"process {pid} is still there")
   Ok()
 }
 

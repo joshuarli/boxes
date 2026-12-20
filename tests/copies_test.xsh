@@ -198,7 +198,7 @@ test a_copy_is_dropped_when_its_source_goes_before_it_is_recorded {
   tempdir dir {
     let data = make(dir)?
     let root = fs.cwd()?
-    let programs = engine.Programs(git: root / ".tools/bin/git", tmux: root / ".tools/bin/tmux")
+    let programs = engine.programs_in(root / ".tools/bin")
     let directory = engine.DataDirectory(path: data, explicit: true)
     let outcome = env ({BOXES_DATA: data}) { engine.fork(directory, "box", engine.Numbered(2), true, programs, engine.new_id()?, remove_source) }?
     match outcome {

@@ -4,6 +4,7 @@
 ##! makes the change visible. The operation's file lock is held throughout, so an open operation whose
 ##! lock is free belongs to a dead process, and the next change to that environment settles it.
 
+use containers
 use copies
 use saved
 use sessions
@@ -66,10 +67,10 @@ export type DataDirectory = {path: Path, explicit: Bool}
 export enum EnvironmentState: Str { Active = "running", Stopped = "stopped" }
 
 ## One environment. `operation` names an unfinished change and is empty otherwise.
-export type Environment = {name: Str, id: Str, isolation: Str, state: EnvironmentState, template: Str, created: Str, workspace: Str, operation: Str}
+export type Environment = {name: Str, id: Str, isolation: templates.Isolation, state: EnvironmentState, template: Str, created: Str, workspace: Str, operation: Str}
 
 ## One snapshot. `environment` names its source, which may be gone. `operation` names an unfinished change and is empty otherwise.
-export type Snapshot = {name: Str, id: Str, environment: Str, isolation: Str, template: Str, created: Str, operation: Str}
+export type Snapshot = {name: Str, id: Str, environment: Str, isolation: templates.Isolation, template: Str, created: Str, operation: Str}
 
 ## The environments a fork makes: one with a chosen name, or several named after the source and numbered.
 export enum Forks { Named(Str), Numbered(Int) }
@@ -81,7 +82,12 @@ export enum JobState: Str { Running = "running", Exited = "exited", Killed = "ki
 export type Job = {job: Int, state: JobState, status: Int?, command: List[Str], started: Str}
 
 ## The programs a change may need.
-export type Programs = {git: Path, tmux: Path}
+export type Programs = {git: Path, tmux: Path, ctrs: Path}
+
+## The programs that `make setup` links into a directory. There is no ctrs where it cannot run.
+export pure programs_in(bin: Path) -> Programs {
+  Programs(git: bin / "git", tmux: bin / "tmux", ctrs: bin / "ctrs")
+}
 
 ## Called after each step of a change, so a test can stop the process there.
 export type AfterStep = proc(step: Str) -> Result[Unit, Error]
@@ -95,7 +101,7 @@ type Claim = {subject: Subject, name: Str, id: Str}
 type Operation = {id: Str, kind: Kind, claims: List[Claim]}
 
 # What new environments and snapshots take from a template, an environment or a snapshot.
-type Origin = {id: Str, isolation: Str, template: Str, template_body: Str}
+type Origin = {id: Str, isolation: templates.Isolation, template: Str, template_body: Str}
 type Source = {subject: Subject, name: Str}
 enum Basis { Blank(Origin), CopyOf(Source) }
 
@@ -245,28 +251,46 @@ proc wait_until_started(directory: Path) -> Result[Unit, Error] {
   fs.unlock(fs.lock(directory / "lock")?)
 }
 
+# Held while an environment's container is started or removed. The file exists once there has been one.
+pure container_lock(data: DataDirectory, id: Str) -> Path {
+  data.path / "environments" / id / "container.lock"
+}
+
+proc end_jobs(data: DataDirectory, programs: Programs, id: Str, sockets: List[Path]) -> Result[Unit, Error] {
+  if container_lock(data, id).exists()? {
+    # Ending the program outside would leave the job running inside.
+    let active = [socket for socket in sockets if sessions.alive(socket)?]
+    containers.end_jobs(programs.ctrs, id, [socket.name().split("-")[1].parse_int()? for socket in active], active, GRACE_MS)?
+  }
+  sessions.end_jobs(programs.tmux, sockets, GRACE_MS)
+}
+
 # End everything Boxes started in an environment. Call it only under an open operation, which keeps new jobs out.
-proc end_processes(data: DataDirectory, tmux: Path, id: Str) -> Result[Unit, Error] {
+proc end_processes(data: DataDirectory, programs: Programs, id: Str) -> Result[Unit, Error] {
   let jobs_root = data.path / "environments" / id / "jobs"
   if jobs_root.exists()? {
     for entry in fs.children(jobs_root)? { wait_until_started(entry.path)? }
   }
   let session = session_socket(data, id)
-  sessions.end_jobs(tmux, [found for found in tmux_files(data, id)? if found != session and !found.name().ends_with(".lock")], GRACE_MS)?
-  sessions.close(tmux, session)?
-  Ok()
+  end_jobs(data, programs, id, [found for found in tmux_files(data, id)? if found != session and !found.name().ends_with(".lock")])?
+  sessions.close(programs.tmux, session)?
+  let lock = container_lock(data, id)
+  if !lock.exists()? { return Ok() }
+  let held = fs.lock(lock)?
+  containers.remove(programs.ctrs, id)?
+  fs.unlock(held)
 }
 
 pure directory_of(data: DataDirectory, subject: Subject, id: Str) -> Path {
   data.path / (if subject == Snapshots { "snapshots" } else { "environments" }) / id
 }
 
-proc delete_files(data: DataDirectory, tmux: Path, claim: Claim) -> Result[Unit, Error] {
+proc delete_files(data: DataDirectory, programs: Programs, claim: Claim) -> Result[Unit, Error] {
   if !regex.compile("^[0-9a-f]{16}$")?.matches(claim.id) {
     return Err(LifecycleError.Refused("the state database holds an unexpected value"))
   }
   if claim.subject == Environments {
-    end_processes(data, tmux, claim.id)?
+    end_processes(data, programs, claim.id)?
     for found in tmux_files(data, claim.id)? { found.remove(missing_ok: true)? }
   }
   let directory = directory_of(data, claim.subject, claim.id)
@@ -298,8 +322,8 @@ proc finish_removal(db: SqliteDb, operation: Operation) -> Result[Unit, Error] {
   Ok()
 }
 
-proc undo(db: SqliteDb, data: DataDirectory, tmux: Path, operation: Operation) -> Result[Unit, Error] {
-  for claim in operation.claims { delete_files(data, tmux, claim)? }
+proc undo(db: SqliteDb, data: DataDirectory, programs: Programs, operation: Operation) -> Result[Unit, Error] {
+  for claim in operation.claims { delete_files(data, programs, claim)? }
   db.begin(mode: .Immediate)
   finish(db, operation, Undone)?
   db.commit()
@@ -320,7 +344,7 @@ proc is_held(lock: Path) [fs, error] -> Result[Bool, Error] {
 }
 
 # Finish or undo an operation that a dead process left. Returns false when its process still runs.
-proc settle_operation(db: SqliteDb, data: DataDirectory, tmux: Path, found: Operation) -> Result[Bool, Error] {
+proc settle_operation(db: SqliteDb, data: DataDirectory, programs: Programs, found: Operation) -> Result[Bool, Error] {
   let lock = lock_file(data, found.id)
   match fs.lock(lock, nonblocking: true) {
     Err(is WouldBlock) => Ok(false)
@@ -329,13 +353,13 @@ proc settle_operation(db: SqliteDb, data: DataDirectory, tmux: Path, found: Oper
       defer lock.remove()
       if open_operation(db, found.id)? == null { return Ok(true) }
       match found.kind {
-        New | Fork | Save => { undo(db, data, tmux, found)? }
+        New | Fork | Save => { undo(db, data, programs, found)? }
         Remove | Forget => {
-          for claim in found.claims { delete_files(data, tmux, claim)? }
+          for claim in found.claims { delete_files(data, programs, claim)? }
           finish_removal(db, found)?
         }
         Stop => {
-          for claim in found.claims { end_processes(data, tmux, claim.id)? }
+          for claim in found.claims { end_processes(data, programs, claim.id)? }
           finish_stop(db, found)?
         }
         # Recorded as done from the start, so it is never found open.
@@ -348,14 +372,14 @@ proc settle_operation(db: SqliteDb, data: DataDirectory, tmux: Path, found: Oper
 
 # What an operation made if it was carried out before, or null if it has yet to be. A client repeats a command with
 # the same operation ID when it lost the answer, so the first one may still be running: wait for it.
-proc carried_out(db: SqliteDb, data: DataDirectory, tmux: Path, id: Str) -> Result[Str?, Error] {
+proc carried_out(db: SqliteDb, data: DataDirectory, programs: Programs, id: Str) -> Result[Str?, Error] {
   while true {
     let rows = db.query("SELECT result, made FROM operations WHERE id = ?", [id])?.rows
     if rows.is_empty() { return Ok(null) }
     if rows[0][0] == null {
       fs.unlock(fs.lock(lock_file(data, id))?)?
       let found = open_operation(db, id)?
-      if found != null { let _ = settle_operation(db, data, tmux, found)? }
+      if found != null { let _ = settle_operation(db, data, programs, found)? }
       continue
     }
     if rows[0][0].require(Outcome)? == Done { return Ok(text_cell(rows[0][1])?) }
@@ -373,19 +397,19 @@ proc overtaken(db: SqliteDb, id: Str) -> Result[Bool, Error] {
 }
 
 # Settle what a dead process left for this name. Returns the kind of operation settled.
-proc settle(db: SqliteDb, data: DataDirectory, tmux: Path, subject: Subject, name: Str) -> Result[Kind?, Error] {
+proc settle(db: SqliteDb, data: DataDirectory, programs: Programs, subject: Subject, name: Str) -> Result[Kind?, Error] {
   let found = operation_on(db, subject, name)?
   if found == null { return Ok(null) }
-  if !settle_operation(db, data, tmux, found)? { return Err(changing(subject, name)) }
+  if !settle_operation(db, data, programs, found)? { return Err(changing(subject, name)) }
   Ok(found.kind)
 }
 
 # Delete what dead processes were making. Nobody may ever ask for those names again, so the next command that
 # makes something does this for all of them.
-proc undo_abandoned(db: SqliteDb, data: DataDirectory, tmux: Path) -> Result[Unit, Error] {
+proc undo_abandoned(db: SqliteDb, data: DataDirectory, programs: Programs) -> Result[Unit, Error] {
   for row in db.query("SELECT id FROM operations WHERE result IS NULL")?.rows {
     let found = open_operation(db, text_cell(row[0])?)?
-    if found != null and found.kind in [New, Fork, Save] { let _ = settle_operation(db, data, tmux, found)? }
+    if found != null and found.kind in [New, Fork, Save] { let _ = settle_operation(db, data, programs, found)? }
   }
   Ok()
 }
@@ -419,18 +443,18 @@ proc id_of(db: SqliteDb, subject: Subject, name: Str) -> Result[Str?, Error] {
 }
 
 # The source of a copy, if nothing is changing it or running in it.
-proc copyable(db: SqliteDb, data: DataDirectory, tmux: Path, source: Source) -> Result[Origin, Error] {
+proc copyable(db: SqliteDb, data: DataDirectory, programs: Programs, source: Source) -> Result[Origin, Error] {
   let rows = db.query(f"SELECT id, isolation, template, template_body FROM {source.subject}s WHERE name = ?", [source.name])?.rows
   if rows.is_empty() { return Err(missing(source.subject, source.name)) }
   if operation_on(db, source.subject, source.name)? != null { return Err(changing(source.subject, source.name)) }
   let id = text_cell(rows[0][0])?
   if source.subject == Environments {
-    let active = still_active(db, data, tmux, id)?
+    let active = still_active(db, data, programs, id)?
     if active != null {
       return Err(LifecycleError.Refused(f"{source.name} cannot be copied: {active}. Run boxes stop {source.name} first"))
     }
   }
-  Ok(Origin(id:, isolation: text_cell(rows[0][1])?, template: text_cell(rows[0][2])?, template_body: text_cell(rows[0][3])?))
+  Ok(Origin(id:, isolation: rows[0][1].require(templates.Isolation)?, template: text_cell(rows[0][2])?, template_body: text_cell(rows[0][3])?))
 }
 
 proc numbered_names(db: SqliteDb, base: Str, number: Int) -> Result[List[Str], Error] {
@@ -472,7 +496,7 @@ pure base_name(basis: Basis) -> Str {
   }
 }
 
-proc complete(db: SqliteDb, data: DataDirectory, tmux: Path, operation: Operation, basis: Basis, origin: Origin, full: Bool, after: AfterStep) -> Result[Unit, Error] {
+proc complete(db: SqliteDb, data: DataDirectory, programs: Programs, operation: Operation, basis: Basis, origin: Origin, full: Bool, after: AfterStep) -> Result[Unit, Error] {
   match basis {
     Blank(_) => { for claim in operation.claims { (directory_of(data, claim.subject, claim.id) / "workspace").mkdir(parents: true)? } }
     CopyOf(source) => { copy_files(data, source, origin, operation.claims, full)? }
@@ -480,7 +504,7 @@ proc complete(db: SqliteDb, data: DataDirectory, tmux: Path, operation: Operatio
   after("files")?
   db.begin(mode: .Immediate)
   if let CopyOf(source) = basis {
-    if copyable(db, data, tmux, source)?.id != origin.id {
+    if copyable(db, data, programs, source)?.id != origin.id {
       return Err(LifecycleError.Refused(f"another command replaced {source.name}"))
     }
   }
@@ -488,11 +512,11 @@ proc complete(db: SqliteDb, data: DataDirectory, tmux: Path, operation: Operatio
     let _ = match claim.subject {
       Environments => db.execute(
         "INSERT INTO environments (id, name, isolation, state, template, template_body, created_ms) VALUES (?, ?, ?, 'running', ?, ?, ?)",
-        [claim.id, claim.name, origin.isolation, origin.template, origin.template_body, time.now()],
+        [claim.id, claim.name, f"{origin.isolation}", origin.template, origin.template_body, time.now()],
       )?
       Snapshots => db.execute(
         "INSERT INTO snapshots (id, name, environment, isolation, template, template_body, created_ms) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        [claim.id, claim.name, base_name(basis), origin.isolation, origin.template, origin.template_body, time.now()],
+        [claim.id, claim.name, base_name(basis), f"{origin.isolation}", origin.template, origin.template_body, time.now()],
       )?
     }
   }
@@ -503,32 +527,48 @@ proc complete(db: SqliteDb, data: DataDirectory, tmux: Path, operation: Operatio
 }
 
 # Runs when making something fails or is interrupted, which can also happen just after it was recorded.
-proc undo_unrecorded(db: SqliteDb, data: DataDirectory, tmux: Path, operation: Operation) -> Result[Unit, Error] {
+proc undo_unrecorded(db: SqliteDb, data: DataDirectory, programs: Programs, operation: Operation) -> Result[Unit, Error] {
   if db.in_transaction() { db.rollback() }
-  if open_operation(db, operation.id)? != null { undo(db, data, tmux, operation)? }
+  if open_operation(db, operation.id)? != null { undo(db, data, programs, operation)? }
   Ok()
+}
+
+# Refuse a template that needs stronger isolation than this host has. Nothing weaker ever replaces it.
+proc check_isolation(template: Str, isolation: templates.Isolation, programs: Programs) -> Result[Unit, Error] {
+  let refusal = f"template {template} requires {isolation} isolation, which this host cannot provide"
+  match isolation {
+    templates.Native => Ok()
+    templates.Container => {
+      match containers.available(programs.ctrs) {
+        Ok(_) => Ok()
+        Err(failure) => Err(LifecycleError.Refused(f"{refusal}: {failure.message}"))
+      }
+    }
+    templates.Vm => Err(LifecycleError.Refused(refusal))
+  }
 }
 
 # Make environments or a snapshot as one operation: all of them appear, or none. Returns their names.
 proc make(
-  db: SqliteDb, data: DataDirectory, tmux: Path, id: Str, kind: Kind, wanted: Forks, basis: Basis, full: Bool, after: AfterStep,
+  db: SqliteDb, data: DataDirectory, programs: Programs, id: Str, kind: Kind, wanted: Forks, basis: Basis, full: Bool, after: AfterStep,
 ) -> Result[List[Str], Error] {
-  let before = carried_out(db, data, tmux, id)?
+  let before = carried_out(db, data, programs, id)?
   if before != null { return Ok(before.lines()) }
   let subject = if kind == Save { Snapshots } else { Environments }
-  undo_abandoned(db, data, tmux)?
-  if let Named(name) = wanted { let _ = settle(db, data, tmux, subject, name)? }
-  if let CopyOf(source) = basis { let _ = settle(db, data, tmux, source.subject, source.name)? }
+  undo_abandoned(db, data, programs)?
+  if let Named(name) = wanted { let _ = settle(db, data, programs, subject, name)? }
+  if let CopyOf(source) = basis { let _ = settle(db, data, programs, source.subject, source.name)? }
   let lock = lock_file(data, id)
   db.begin(mode: .Immediate)
-  if overtaken(db, id)? { return make(db, data, tmux, id, kind, wanted, basis, full, after) }
+  if overtaken(db, id)? { return make(db, data, programs, id, kind, wanted, basis, full, after) }
   delete_stale_locks(db, data)?
   let held = fs.lock(lock)?
   defer lock.remove()
   let origin = match basis {
     Blank(given) => given
-    CopyOf(source) => copyable(db, data, tmux, source)?
+    CopyOf(source) => copyable(db, data, programs, source)?
   }
+  check_isolation(origin.template, origin.isolation, programs)? when subject == Environments
   let names = match wanted {
     Named(name) => [name]
     Numbered(number) => numbered_names(db, base_name(basis), number)?
@@ -542,11 +582,11 @@ proc make(
     }
   }
   let operation = Operation(id:, kind:, claims: [Claim(subject:, name:, id: new_id()?) for name in names])
-  errdefer undo_unrecorded(db, data, tmux, operation)
+  errdefer undo_unrecorded(db, data, programs, operation)
   record(db, operation)?
   db.commit()
   after("recorded")?
-  complete(db, data, tmux, operation, basis, origin, full, after)?
+  complete(db, data, programs, operation, basis, origin, full, after)?
   after("committed")?
   fs.unlock(held)?
   Ok(names)
@@ -554,13 +594,12 @@ proc make(
 
 ## Make an environment. The database row is what makes it exist.
 export proc create(data: DataDirectory, name: Str, chosen: templates.Template, programs: Programs, id: Str, after: AfterStep) -> Result[Unit, Error] {
-  if chosen.isolation != templates.Native {
-    return Err(LifecycleError.Refused(f"template {chosen.name} requires {templates.isolation_name(chosen.isolation)} isolation, which this host cannot provide"))
-  }
-  let origin = Origin(id: "", isolation: templates.isolation_name(chosen.isolation), template: chosen.name, template_body: chosen.body)
+  check_isolation(chosen.name, chosen.isolation, programs)?
+  if let image = chosen.image { containers.fetch(programs.ctrs, image)? }
+  let origin = Origin(id: "", isolation: chosen.isolation, template: chosen.name, template_body: chosen.body)
   prepare(data)?
   with db = sqlite.open(data.path / DATABASE)? {
-    let _ = make(db, data, programs.tmux, id, New, Named(name), Blank(origin), false, after)?
+    let _ = make(db, data, programs, id, New, Named(name), Blank(origin), false, after)?
   }?
   Ok()
 }
@@ -568,7 +607,7 @@ export proc create(data: DataDirectory, name: Str, chosen: templates.Template, p
 ## Make an environment whose files, template and isolation come from a snapshot.
 export proc restore(data: DataDirectory, name: Str, snapshot: Str, full: Bool, programs: Programs, id: Str, after: AfterStep) -> Result[Unit, Error] {
   with db = open_existing(data, Snapshots, snapshot)? {
-    let _ = make(db, data, programs.tmux, id, New, Named(name), CopyOf(Source(subject: Snapshots, name: snapshot)), full, after)?
+    let _ = make(db, data, programs, id, New, Named(name), CopyOf(Source(subject: Snapshots, name: snapshot)), full, after)?
   }?
   Ok()
 }
@@ -577,7 +616,7 @@ export proc restore(data: DataDirectory, name: Str, snapshot: Str, full: Bool, p
 export proc fork(data: DataDirectory, name: Str, wanted: Forks, full: Bool, programs: Programs, id: Str, after: AfterStep) -> Result[List[Str], Error] {
   var names: List[Str] = []
   with db = open_existing(data, Environments, name)? {
-    names = make(db, data, programs.tmux, id, Fork, wanted, CopyOf(Source(subject: Environments, name:)), full, after)?
+    names = make(db, data, programs, id, Fork, wanted, CopyOf(Source(subject: Environments, name:)), full, after)?
   }?
   Ok(names)
 }
@@ -585,7 +624,7 @@ export proc fork(data: DataDirectory, name: Str, wanted: Forks, full: Bool, prog
 ## Save a copy of an environment's files that outlives it.
 export proc save(data: DataDirectory, name: Str, snapshot: Str, full: Bool, programs: Programs, id: Str, after: AfterStep) -> Result[Unit, Error] {
   with db = open_existing(data, Environments, name)? {
-    let _ = make(db, data, programs.tmux, id, Save, Named(snapshot), CopyOf(Source(subject: Environments, name:)), full, after)?
+    let _ = make(db, data, programs, id, Save, Named(snapshot), CopyOf(Source(subject: Environments, name:)), full, after)?
   }?
   Ok()
 }
@@ -593,8 +632,8 @@ export proc save(data: DataDirectory, name: Str, snapshot: Str, full: Bool, prog
 ## Delete a snapshot and its files.
 export proc forget(data: DataDirectory, name: Str, programs: Programs, id: Str, after: AfterStep) -> Result[Unit, Error] {
   with db = open_existing(data, Snapshots, name)? {
-    if carried_out(db, data, programs.tmux, id)? != null { return Ok() }
-    let settled = settle(db, data, programs.tmux, Snapshots, name)?
+    if carried_out(db, data, programs, id)? != null { return Ok() }
+    let settled = settle(db, data, programs, Snapshots, name)?
     let lock = lock_file(data, id)
     db.begin(mode: .Immediate)
     if overtaken(db, id)? { return forget(data, name, programs, id, after) }
@@ -610,7 +649,7 @@ export proc forget(data: DataDirectory, name: Str, programs: Programs, id: Str, 
     record(db, operation)?
     db.commit()
     after("recorded")?
-    for claim in operation.claims { delete_files(data, programs.tmux, claim)? }
+    for claim in operation.claims { delete_files(data, programs, claim)? }
     after("files")?
     finish_removal(db, operation)?
     after("committed")?
@@ -619,18 +658,41 @@ export proc forget(data: DataDirectory, name: Str, programs: Programs, id: Str, 
   Ok()
 }
 
+# The image of an environment, or null if it does not run in a container.
+proc image_of(db: SqliteDb, id: Str) -> Result[Str?, Error] {
+  let rows = db.query("SELECT template, template_body FROM environments WHERE id = ?", [id])?.rows
+  if rows.is_empty() { return Err(LifecycleError.Refused("another command removed the environment")) }
+  let template = templates.parse(text_cell(rows[0][0])?, text_cell(rows[0][1])?)?
+  Ok(template.image)
+}
+
+# Why removing an environment could lose work, or null.
+proc unsaved(db: SqliteDb, data: DataDirectory, programs: Programs, id: Str) -> Result[Str?, Error] {
+  let workspace = directory_of(data, Environments, id) / "workspace"
+  let image = image_of(db, id)?
+  if image == null { return saved.unsaved([programs.git.display(), "-C", workspace.display()], workspace) }
+  let check = containers.open_check(programs.ctrs, image, workspace, programs.git)?
+  defer containers.discard(programs.ctrs, check)
+  saved.unsaved(containers.git_command(programs.ctrs, check), workspace)
+}
+
 ## Remove an environment. Refuses when that could lose work, unless `discard` is set.
 export proc remove(data: DataDirectory, name: Str, discard: Bool, programs: Programs, id: Str, after: AfterStep) -> Result[Unit, Error] {
   with db = open_existing(data, Environments, name)? {
-    if carried_out(db, data, programs.tmux, id)? != null { return Ok() }
-    let settled = settle(db, data, programs.tmux, Environments, name)?
+    if carried_out(db, data, programs, id)? != null { return Ok() }
+    let settled = settle(db, data, programs, Environments, name)?
     let environment_id = id_of(db, Environments, name)?
     if environment_id == null {
       if settled == Remove { return Ok() }
       return Err(missing(Environments, name))
     }
     if !discard {
-      let reason = saved.unsaved(programs.git, data.path / "environments" / environment_id / "workspace")?
+      let checked = unsaved(db, data, programs, environment_id)
+      # The files may have been vanishing under another command meanwhile. Then nothing was learned, so start again.
+      if id_of(db, Environments, name)? != environment_id or operation_on(db, Environments, name)? != null {
+        return remove(data, name, discard, programs, id, after)
+      }
+      let reason = checked?
       if reason != null {
         return Err(LifecycleError.Refused(f"{name} was not removed: {reason}. Save the work, or pass --discard to lose it"))
       }
@@ -646,7 +708,7 @@ export proc remove(data: DataDirectory, name: Str, discard: Bool, programs: Prog
       return Err(LifecycleError.Refused(f"another command removed {name}"))
     }
     if !discard {
-      let active = still_active(db, data, programs.tmux, environment_id)?
+      let active = still_active(db, data, programs, environment_id)?
       if active != null {
         return Err(LifecycleError.Refused(f"{name} was not removed: {active}. Run boxes stop {name} first, or pass --discard to end it"))
       }
@@ -654,7 +716,7 @@ export proc remove(data: DataDirectory, name: Str, discard: Bool, programs: Prog
     record(db, operation)?
     db.commit()
     after("recorded")?
-    for claim in operation.claims { delete_files(data, programs.tmux, claim)? }
+    for claim in operation.claims { delete_files(data, programs, claim)? }
     after("files")?
     finish_removal(db, operation)?
     after("committed")?
@@ -666,8 +728,8 @@ export proc remove(data: DataDirectory, name: Str, discard: Bool, programs: Prog
 ## End an environment's jobs and its session, and refuse new ones until it is started again.
 export proc stop(data: DataDirectory, name: Str, programs: Programs, id: Str, after: AfterStep) -> Result[Unit, Error] {
   with db = open_existing(data, Environments, name)? {
-    if carried_out(db, data, programs.tmux, id)? != null { return Ok() }
-    let _ = settle(db, data, programs.tmux, Environments, name)?
+    if carried_out(db, data, programs, id)? != null { return Ok() }
+    let _ = settle(db, data, programs, Environments, name)?
     let environment_id = id_of(db, Environments, name)?
     if environment_id == null { return Err(missing(Environments, name)) }
     let operation = Operation(id:, kind: Stop, claims: [Claim(subject: Environments, name:, id: environment_id)])
@@ -681,12 +743,12 @@ export proc stop(data: DataDirectory, name: Str, programs: Programs, id: Str, af
       return Err(LifecycleError.Refused(f"another command removed {name}"))
     }
     record(db, operation)?
-    for job in jobs_of(db, data, programs.tmux, environment_id)? {
+    for job in jobs_of(db, data, programs, environment_id)? {
       if job.state == Running { mark_killed(db, environment_id, job.job)? }
     }
     db.commit()
     after("recorded")?
-    end_processes(data, programs.tmux, environment_id)?
+    end_processes(data, programs, environment_id)?
     after("processes")?
     finish_stop(db, operation)?
     after("committed")?
@@ -698,7 +760,7 @@ export proc stop(data: DataDirectory, name: Str, programs: Programs, id: Str, af
 ## Let an environment run commands again. Starts none.
 export proc start(data: DataDirectory, name: Str, programs: Programs) -> Result[Unit, Error] {
   with db = open_existing(data, Environments, name)? {
-    let _ = settle(db, data, programs.tmux, Environments, name)?
+    let _ = settle(db, data, programs, Environments, name)?
     db.begin(mode: .Immediate)
     let _ = usable(db, data, name, true)?
     let _ = db.execute("UPDATE environments SET state = 'running' WHERE name = ?", [name])?
@@ -708,11 +770,12 @@ export proc start(data: DataDirectory, name: Str, programs: Programs) -> Result[
 }
 
 # What still runs in an environment, or null.
-proc still_active(db: SqliteDb, data: DataDirectory, tmux: Path, id: Str) -> Result[Str?, Error] {
-  for job in jobs_of(db, data, tmux, id)? {
+proc still_active(db: SqliteDb, data: DataDirectory, programs: Programs, id: Str) -> Result[Str?, Error] {
+  for job in jobs_of(db, data, programs, id)? {
     if job.state == Running { return Ok(f"job {job.job} is running") }
   }
   if sessions.alive(session_socket(data, id))? { return Ok("its session is open") }
+  if container_lock(data, id).exists()? and containers.busy(programs.ctrs, id)? { return Ok("a command is running in it") }
   Ok(null)
 }
 
@@ -732,7 +795,7 @@ export proc snapshots(data: DataDirectory) -> Result[List[Snapshot], Error] {
     for row in db.query("SELECT name, id, environment, isolation, template, created_ms FROM snapshots ORDER BY name")?.rows {
       let name = text_cell(row[0])?
       found += [Snapshot(
-        name:, id: text_cell(row[1])?, environment: text_cell(row[2])?, isolation: text_cell(row[3])?, template: text_cell(row[4])?,
+        name:, id: text_cell(row[1])?, environment: text_cell(row[2])?, isolation: row[3].require(templates.Isolation)?, template: text_cell(row[4])?,
         created: moment(integer_cell(row[5])?)?, operation: unfinished(db, data, Snapshots, name)?,
       )]
     }
@@ -757,7 +820,7 @@ proc listed(db: SqliteDb, data: DataDirectory) -> Result[List[Environment], Erro
     let name = text_cell(row[0])?
     let id = text_cell(row[1])?
     found += [Environment(
-      name:, id:, isolation: text_cell(row[2])?, state: row[3].require(EnvironmentState)?, template: text_cell(row[4])?,
+      name:, id:, isolation: row[2].require(templates.Isolation)?, state: row[3].require(EnvironmentState)?, template: text_cell(row[4])?,
       created: moment(integer_cell(row[5])?)?, workspace: (directory_of(data, Environments, id) / "workspace").display(),
       operation: unfinished(db, data, Environments, name)?,
     )]
@@ -789,9 +852,31 @@ proc usable(db: SqliteDb, data: DataDirectory, name: Str, stopped_too: Bool) -> 
   ready(named(listed(db, data)?, name)?, stopped_too)
 }
 
-## An environment to run a command in. Refuses one that is stopped or being changed.
-export proc running_environment(data: DataDirectory, name: Str) -> Result[Environment, Error] {
-  ready(environment(data, name)?, false)
+## An environment to run a command in, with its container started if it has one. Refuses an environment that is stopped
+## or being changed.
+export proc running_environment(data: DataDirectory, programs: Programs, name: Str) -> Result[Environment, Error] {
+  let seen = ready(environment(data, name)?, false)?
+  if seen.isolation != templates.Container { return Ok(seen) }
+  let held = fs.lock(container_lock(data, seen.id))?
+  # `stop` and `rm` record themselves before they wait for this lock, so ask again.
+  let found = ready(environment(data, name)?, false)?
+  if found.id != seen.id { return Err(LifecycleError.Refused(f"another command replaced {name}")) }
+  with db = open_to_read(data)? {
+    let image = image_of(db, found.id)?
+    if image != null { containers.start(programs.ctrs, found.id, name, image, directory_of(data, Environments, found.id))? }
+  }?
+  fs.unlock(held)?
+  Ok(found)
+}
+
+## Where the ports of an environment can be reached on this machine, or an empty text if nowhere. Starts nothing.
+export proc address(programs: Programs, found: Environment) -> Str {
+  if found.isolation != templates.Container { return "127.0.0.1" }
+  # An engine that is down runs no container either.
+  match containers.address(programs.ctrs, found.id) {
+    Ok(text) => text
+    Err(_) => ""
+  }
 }
 
 ## The socket of an environment's interactive session.
@@ -805,7 +890,7 @@ proc recorded_status(directory: Path) -> Result[Int?, Error] {
   Ok(recorded.read_text()?.trim().parse_int()?)
 }
 
-proc job_at(data: DataDirectory, tmux: Path, id: Str, number: Int, command: Str, killed: Bool, started_ms: Int) -> Result[Job, Error] {
+proc job_at(data: DataDirectory, programs: Programs, id: Str, number: Int, command: Str, killed: Bool, started_ms: Int) -> Result[Job, Error] {
   let directory = job_directory(data, id, number)
   # Ask in this order: a job records its status before its session ends.
   let active = is_held(directory / "lock")? or sessions.alive(job_socket(data, id, number))?
@@ -819,11 +904,11 @@ proc job_at(data: DataDirectory, tmux: Path, id: Str, number: Int, command: Str,
   ))
 }
 
-proc jobs_of(db: SqliteDb, data: DataDirectory, tmux: Path, id: Str) -> Result[List[Job], Error] {
+proc jobs_of(db: SqliteDb, data: DataDirectory, programs: Programs, id: Str) -> Result[List[Job], Error] {
   let rows = db.query("SELECT number, command, killed, started_ms FROM jobs WHERE environment_id = ? ORDER BY number", [id])?.rows
   var found: List[Job] = []
   for row in rows { 
-    found += [job_at(data, tmux, id, integer_cell(row[0])?, text_cell(row[1])?, integer_cell(row[2])? == 1, integer_cell(row[3])?)?]
+    found += [job_at(data, programs, id, integer_cell(row[0])?, text_cell(row[1])?, integer_cell(row[2])? == 1, integer_cell(row[3])?)?]
   }
   Ok(found)
 }
@@ -834,16 +919,16 @@ proc mark_killed(db: SqliteDb, id: Str, number: Int) -> Result[Unit, Error] {
 }
 
 ## Every job of an environment, oldest first. Changes nothing.
-export proc jobs(data: DataDirectory, tmux: Path, name: Str) -> Result[List[Job], Error] {
+export proc jobs(data: DataDirectory, programs: Programs, name: Str) -> Result[List[Job], Error] {
   let id = environment(data, name)?.id
   var found: List[Job] = []
-  with db = open_to_read(data)? { found = jobs_of(db, data, tmux, id)? }?
+  with db = open_to_read(data)? { found = jobs_of(db, data, programs, id)? }?
   Ok(found)
 }
 
 ## One job by number. Changes nothing.
-export proc job(data: DataDirectory, tmux: Path, name: Str, number: Int) -> Result[Job, Error] {
-  for found in jobs(data, tmux, name)? { if found.job == number { return Ok(found) } }
+export proc job(data: DataDirectory, programs: Programs, name: Str, number: Int) -> Result[Job, Error] {
+  for found in jobs(data, programs, name)? { if found.job == number { return Ok(found) } }
   Err(LifecycleError.Refused(f"{name} has no job {number}; see: boxes jobs ls {name}"))
 }
 
@@ -853,18 +938,19 @@ export proc job_log(data: DataDirectory, name: Str, number: Int) -> Result[Path,
 }
 
 ## Start a command that keeps running after this one ends, and return its number.
-export proc start_job(data: DataDirectory, tmux: Path, name: Str, argv: List[Str], id: Str) -> Result[Int, Error] {
+export proc start_job(data: DataDirectory, programs: Programs, name: Str, argv: List[Str], id: Str) -> Result[Int, Error] {
   var number = 0
   with db = open_existing(data, Environments, name)? {
-    let before = carried_out(db, data, tmux, id)?
+    let before = carried_out(db, data, programs, id)?
     if before != null {
       let environment_id = id_of(db, Environments, name)?
       if environment_id != null { wait_until_started(job_directory(data, environment_id, before.parse_int()?))? }
       # Its record is gone if the job could not be started after all.
-      if carried_out(db, data, tmux, id)? != null { return before.parse_int() }
+      if carried_out(db, data, programs, id)? != null { return before.parse_int() }
     }
+    let _ = running_environment(data, programs, name)?
     db.begin(mode: .Immediate)
-    if overtaken(db, id)? { return start_job(data, tmux, name, argv, id) }
+    if overtaken(db, id)? { return start_job(data, programs, name, argv, id) }
     let found = usable(db, data, name, false)?
     number = integer_cell(db.query("SELECT COALESCE(MAX(number), 0) + 1 FROM jobs WHERE environment_id = ?", [found.id])?.rows[0][0])?
     let directory = job_directory(data, found.id, number)
@@ -881,8 +967,9 @@ export proc start_job(data: DataDirectory, tmux: Path, name: Str, argv: List[Str
       [id, f"{Detach}", f"{number}", time.now(), time.now()],
     )?
     db.commit()
+    let words = if found.isolation == templates.Container { containers.job(programs.ctrs, found.id, name, number, argv) } else { argv }
     let started = cd (Path(found.workspace)) {
-      env ({BOXES_ENVIRONMENT: name}) { sessions.start(tmux, job_socket(data, found.id, number), directory, argv)? }?
+      env ({BOXES_ENVIRONMENT: name}) { sessions.start(programs.tmux, job_socket(data, found.id, number), directory, words)? }?
     }
     if let Err(failure) = started {
       let _ = db.execute("DELETE FROM jobs WHERE environment_id = ? AND number = ?", [found.id, number])?
@@ -895,12 +982,12 @@ export proc start_job(data: DataDirectory, tmux: Path, name: Str, argv: List[Str
 }
 
 ## End a running job. Succeeds if it was already ended this way.
-export proc kill_job(data: DataDirectory, tmux: Path, name: Str, number: Int) -> Result[Unit, Error] {
-  let found = job(data, tmux, name, number)?
+export proc kill_job(data: DataDirectory, programs: Programs, name: Str, number: Int) -> Result[Unit, Error] {
+  let found = job(data, programs, name, number)?
   if found.state == Killed { return Ok() }
   if found.state != Running { return Err(LifecycleError.Refused(f"job {number} of {name} is not running")) }
   let id = environment(data, name)?.id
   wait_until_started(job_directory(data, id, number))?
   with db = open_existing(data, Environments, name)? { mark_killed(db, id, number)? }?
-  sessions.end_jobs(tmux, [job_socket(data, id, number)], GRACE_MS)
+  end_jobs(data, programs, id, [job_socket(data, id, number)])
 }

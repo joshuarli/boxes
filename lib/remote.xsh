@@ -72,7 +72,7 @@ export pure attached(ssh: Path, host: Str, words: List[Str], terminal: Bool) -> 
   [ssh.display()] + OPTIONS + [if terminal { "-t" } else { "-T" }, "--", host, remote_command(FIND + r"""exec "$boxes" "$@" """, words)]
 }
 
-## The ssh command line that makes a port of the host reachable on this machine, for this machine only.
-export pure tunnel(ssh: Path, host: Str, local_port: Int, remote_port: Int) -> List[Str] {
-  [ssh.display()] + OPTIONS + ["-o", "ExitOnForwardFailure=yes", "-N", "-L", f"127.0.0.1:{local_port}:127.0.0.1:{remote_port}", "--", host]
+## The ssh command line that makes a port at an address that the host can reach available on this machine, for this machine only.
+export pure tunnel(ssh: Path, host: Str, local_port: Int, address: Str, remote_port: Int) -> List[Str] {
+  [ssh.display()] + OPTIONS + ["-o", "ExitOnForwardFailure=yes", "-N", "-L", f"127.0.0.1:{local_port}:{address}:{remote_port}", "--", host]
 }

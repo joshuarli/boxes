@@ -1,5 +1,6 @@
 ##! boxes: personal remote development environments.
 
+use containers
 use doctor
 use engine
 use options
@@ -22,7 +23,7 @@ const READER_GONE = 141
 
 type Listing = {schema: Int, environments: List[engine.Environment]}
 type SnapshotListing = {schema: Int, snapshots: List[engine.Snapshot]}
-type Stated = {state: engine.EnvironmentState}
+type Reachable = {state: engine.EnvironmentState, address: Str}
 type JobListing = {schema: Int, jobs: List[engine.Job]}
 
 let invocation = options.parse_invocation(args, env.get_or("BOXES_HOST", "")?)
@@ -47,8 +48,7 @@ proc data_directory() [env, error] -> Result[engine.DataDirectory, Error] {
 }
 
 proc programs() -> Result[engine.Programs, Error] {
-  let bin = tools_root()? / ".tools/bin"
-  Ok(engine.Programs(git: bin / "git", tmux: bin / "tmux"))
+  Ok(engine.programs_in(tools_root()? / ".tools/bin"))
 }
 
 proc recorded_id() -> Result[Str, Error] {
@@ -98,8 +98,9 @@ proc run_list(as_json: Bool) -> Result[Int, Error] {
 
 proc run_inspect(selected: options.InspectOptions) -> Result[Int, Error] {
   let found = engine.environment(data_directory()?, selected.name)?
+  let address = engine.address(programs()?, found)
   if selected.json {
-    print (json.encode({...found, schema: SCHEMA})?)
+    print (json.encode({...found, address: address, schema: SCHEMA})?)
     return Ok(0)
   }
   print f"name       {found.name}"
@@ -109,6 +110,7 @@ proc run_inspect(selected: options.InspectOptions) -> Result[Int, Error] {
   print f"template   {found.template}"
   print f"created    {found.created}"
   print f"workspace  {found.workspace}"
+  if address != "" { print f"address    {address}" }
   if found.operation != "" { print f"unfinished {found.operation}" }
   Ok(0)
 }
@@ -125,20 +127,25 @@ proc start(argv: List[Str]) -> Int {
 }
 
 proc run_exec(selected: options.ExecOptions) -> Result[Int, Error] {
-  let found = engine.running_environment(data_directory()?, selected.name)?
+  let using = programs()?
+  let found = engine.running_environment(data_directory()?, using, selected.name)?
+  if found.isolation == templates.Container {
+    let terminal = unix.isatty(0) and unix.isatty(1) and unix.isatty(2)
+    return Ok(start(containers.command(using.ctrs, found.id, found.name, terminal, selected.argv)))
+  }
   cd (Path(found.workspace)) {
     env ({BOXES_ENVIRONMENT: selected.name}) { start(selected.argv) }?
   }
 }
 
 proc run_detach(selected: options.ExecOptions) -> Result[Int, Error] {
-  let number = engine.start_job(data_directory()?, programs()?.tmux, selected.name, selected.argv, recorded_id()?)?
+  let number = engine.start_job(data_directory()?, programs()?, selected.name, selected.argv, recorded_id()?)?
   print f"{number}"
   Ok(0)
 }
 
 proc run_jobs_list(selected: options.InspectOptions) -> Result[Int, Error] {
-  let found = engine.jobs(data_directory()?, programs()?.tmux, selected.name)?
+  let found = engine.jobs(data_directory()?, programs()?, selected.name)?
   if selected.json {
     print (json.encode(JobListing(schema: SCHEMA, jobs: found))?)
     return Ok(0)
@@ -166,12 +173,12 @@ proc copy_new(fd: Int) -> Result[Unit, Error] {
 
 proc run_logs(selected: options.LogsOptions) -> Result[Int, Error] {
   let data = data_directory()?
-  let tmux = programs()?.tmux
-  var found = engine.job(data, tmux, selected.name, selected.job)?
+  let using = programs()?
+  var found = engine.job(data, using, selected.name, selected.job)?
   let log_file = engine.job_log(data, selected.name, selected.job)?
   while selected.follow and found.state == engine.Running and !log_file.exists()? {
     if !pause()? { return Ok(READER_GONE) }
-    found = engine.job(data, tmux, selected.name, selected.job)?
+    found = engine.job(data, using, selected.name, selected.job)?
   }
   if !log_file.exists()? { return Ok(0) }
   let fd = unix.open_fd(log_file)?
@@ -180,7 +187,7 @@ proc run_logs(selected: options.LogsOptions) -> Result[Int, Error] {
   while selected.follow and found.state == engine.Running {
     if !pause()? { return Ok(READER_GONE) }
     # Ask before copying, so that what the job wrote last is not missed.
-    found = engine.job(data, tmux, selected.name, selected.job)?
+    found = engine.job(data, using, selected.name, selected.job)?
     copy_new(fd)?
   }
   Ok(0)
@@ -188,11 +195,11 @@ proc run_logs(selected: options.LogsOptions) -> Result[Int, Error] {
 
 proc run_wait(selected: options.JobOptions) -> Result[Int, Error] {
   let data = data_directory()?
-  let tmux = programs()?.tmux
-  var found = engine.job(data, tmux, selected.name, selected.job)?
+  let using = programs()?
+  var found = engine.job(data, using, selected.name, selected.job)?
   while found.state == engine.Running {
     if !pause()? { return Ok(READER_GONE) }
-    found = engine.job(data, tmux, selected.name, selected.job)?
+    found = engine.job(data, using, selected.name, selected.job)?
   }
   let status = found.status
   if status == null {
@@ -203,16 +210,23 @@ proc run_wait(selected: options.JobOptions) -> Result[Int, Error] {
 }
 
 proc run_kill(selected: options.JobOptions) -> Result[Int, Error] {
-  engine.kill_job(data_directory()?, programs()?.tmux, selected.name, selected.job)?
+  engine.kill_job(data_directory()?, programs()?, selected.name, selected.job)?
   Ok(0)
 }
 
 proc run_connect(name: Str) -> Result[Int, Error] {
   let data = data_directory()?
-  let found = engine.running_environment(data, name)?
+  let using = programs()?
+  let found = engine.running_environment(data, using, name)?
   (data.path / "tmux").mkdir(parents: true)?
+  # tmux itself runs outside the container, so every window that it opens must be told to go in.
+  let inside = if found.isolation == templates.Container {
+    let shell = (containers.shell(using.ctrs, found.id, name) |> map { |word| shlex.quote(word) }).join(" ")
+    ["start-server", ";", "set-option", "-g", "default-shell", "/bin/sh", ";", "set-option", "-g", "default-command", shell, ";"]
+  } else { [] }
   # tmux refuses to start a session inside another one that it can see.
-  let argv = ["env", "-u", "TMUX", "-u", "TMUX_PANE", programs()?.tmux.display(), "-S", engine.session_socket(data, found.id).display(), "new-session", "-A", "-s", name]
+  let argv = ["env", "-u", "TMUX", "-u", "TMUX_PANE", using.tmux.display(), "-S", engine.session_socket(data, found.id).display()]
+    + inside + ["new-session", "-A", "-s", name]
   cd (Path(found.workspace)) {
     env ({BOXES_ENVIRONMENT: name}) { start(argv) }?
   }
@@ -265,11 +279,15 @@ proc run_snapshot_remove(name: Str) -> Result[Int, Error] {
 proc run_forward(selected: options.ForwardOptions) -> Result[Int, Error] {
   let answer = remote.call(pinned_ssh()?, invocation.host, ["inspect", selected.name, "--json"])?
   if answer.status != 0 { return Ok(relay(answer)) }
-  if json.decode(answer.stdout)?.require(Stated)?.state != engine.Active {
+  let found = json.decode(answer.stdout)?.require(Reachable)?
+  if found.state != engine.Active {
     return Err(engine.LifecycleError.Refused(f"{selected.name} is stopped; run: boxes --host {invocation.host} start {selected.name}"))
   }
+  if found.address == "" {
+    return Err(engine.LifecycleError.Refused(f"{selected.name} has no running container: start a server in it first, or see why {invocation.host}'s ctrs does not answer"))
+  }
   eprint f"boxes: 127.0.0.1:{selected.local_port} reaches port {selected.remote_port} of {invocation.host}; Ctrl-C ends it"
-  Ok(start(remote.tunnel(pinned_ssh()?, invocation.host, selected.local_port, selected.remote_port)))
+  Ok(start(remote.tunnel(pinned_ssh()?, invocation.host, selected.local_port, found.address, selected.remote_port)))
 }
 
 proc relay(answer: remote.Answer) -> Int {

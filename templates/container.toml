@@ -1,0 +1,5 @@
+# Commands run in a container, as you. They see the environment's own files and the image, and nothing else of the host.
+# The container is remade whenever it is stopped: only /workspace and the home directory last.
+isolation = "container"
+# Any image with sh and sleep will do. Programs cannot be installed from inside, so they must be in the image.
+image = "alpine:3.24.2@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6"

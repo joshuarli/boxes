@@ -34,6 +34,20 @@ An environment stores the full template it was made from. Editing a template aff
 
 A template names the class it requires. If the host cannot provide that class, `boxes new` fails and says so. It never substitutes a weaker one. `ls` and `inspect` always show the class. A fork or a restored snapshot keeps the class of its source.
 
+### Containers
+
+Containers run on [ctrs](https://github.com/joshuarli/ctrs), the fleet's own engine. Threadripper already runs it as a service, so Boxes adds no daemon. Boxes uses ctrs's own client, pinned in `sources.lock.json`, and only the engine at `/run/ctrs/docker.sock` on the same machine, because the container mounts that machine's directories.
+
+- **The container is disposable.** The record and the files are the environment, as everywhere else. The first command that needs a container starts it, under a lock that `stop` and `rm` also take. Those two remove it. A container lost to a reboot or a crash is simply made again, so it adds no state to recover.
+- **It sees two directories of the host:** `workspace/`, at `/workspace`, and `home/`, at `/home/boxes`. `home/` survives `stop` but is not copied by `fork` or `snapshot`.
+- **Commands run as the owner, never as root.** They have no capabilities and cannot gain any. Otherwise files in the workspace could belong to root, and root in a container is too close to root on the host.
+- **The image is named with its digest**, so the stored template always means the same image.
+- **Git runs in a container too** when `rm` looks for unsaved work. Code in the environment can change the repository's configuration, and that can name programs for Git to run.
+- **Every tmux window opens inside.** tmux itself runs on the host, with the owner's configuration, so Boxes overrides the command that new windows run.
+- **The network is not separated** beyond having its own address and ports. A container reaches the internet and other containers. Whether it also reaches the host's services or the tailnet depends on the host's firewall. On Threadripper it does not.
+
+Two habits of Docker's client, which the ctrs client copies, shape this. It exits with 0 when a signal ends it, so a job that a shutdown interrupts would look successful; a small shell wrapper reports the signal instead. And a command goes on running when its client dies, so `jobs kill` signals the process group inside the container, and anything left over stops `rm` and copies until `stop`.
+
 ## Environment states
 
 | State | Processes | Memory | Files |
@@ -66,9 +80,9 @@ boxes rm ENV
 - **Reading never starts anything.** `ls`, `inspect`, `usage`, `jobs ls` and `logs` do not start, wake or repair an environment.
 - **`exec` streams and passes the command's exit status through.** Status 125 means that Boxes failed before the command started, 126 that the command could not be run and 127 that it was not found.
 - **`exec` on a stopped environment fails** and names `boxes start`.
-- **`stop`** ends jobs and the session, not commands that `exec` runs in the foreground: Boxes keeps no record of those.
+- **`stop`** ends jobs and the session. It ends commands that `exec` runs in the foreground only in a container: Boxes keeps no record of those.
 - **`connect`** attaches to the environment's tmux session, with your own tmux configuration. Losing the connection leaves the session running.
-- **`forward`** is an SSH tunnel in the foreground, bound to loopback. It stores nothing. It needs `--host`, because a port on this machine needs no tunnel.
+- **`forward`** is an SSH tunnel in the foreground, bound to loopback. It leads to the container's address if there is one, so a server in a container must not listen on loopback only. It stores nothing. It needs `--host`, because a port on this machine needs no tunnel.
 - **`rm` refuses** unless every change in the workspace is committed and pushed, or `--discard` is given. It also refuses while a job or the session runs. Snapshots survive it.
 
 Over SSH, `exec`, `connect` and `jobs logs` use the connection directly and are not repeated when it drops. Their status 255 can mean a lost connection or a command that returned 255. Use a detached job when the result matters. From a terminal, Ctrl-C reaches the remote command. Without one, `exec` goes on running on the host after the client is gone.
@@ -79,7 +93,7 @@ Each machine that holds environments has one data directory:
 
 ```text
 state.sqlite                  every record
-environments/ID/              workspace/, and jobs/NUMBER/ with each job's log and status
+environments/ID/              workspace/, jobs/NUMBER/ with each job's log and status, and home/ for a container
 snapshots/ID/
 locks/  tmux/                 a lock per open operation, a socket per running job or session
 ```
@@ -143,13 +157,13 @@ A fork is an independent environment with a copy of another's files. Both comman
 | Backend | How | Refuses when |
 | --- | --- | --- |
 | Native | Copy-on-write clone of every file, then compare the source with its listing from before the copy | A job or session is active, or a file changed during the copy. A command that `exec` runs in the foreground is noticed only if it changes a file meanwhile |
-| Container | The same, on the container's workspace | The same |
+| Container | The same, on the container's workspace | The same, or any command runs in the container |
 | VM | Disk overlay, taken while the guest is stopped or its filesystem is frozen | The guest cannot freeze its filesystem |
 
 - **Copies are cheap or explicit.** If the filesystem cannot clone, the command fails and suggests `--full-copy`. XFS with reflink and APFS can clone. Threadripper's ext4 root cannot.
 - **`--count 6` is one operation.** All six appear, or none do. They are named after the source and numbered, skipping names in use.
 - **The source stays usable.** A copy does not claim its source. Before recording the copies, it checks again that the source exists, is idle and has not changed. An interrupted copy therefore never blocks its source.
-- **Not everything is copied.** A copy keeps permissions, modification times and symbolic links. It drops extended attributes and sockets, and turns hard links into separate files. Absolute paths, in files or links, still lead to the original workspace.
+- **Not everything is copied.** A copy keeps permissions, modification times and symbolic links. It drops extended attributes and sockets, and turns hard links into separate files. Absolute paths, in files or links, still lead to the original workspace, except in a container, where the path is always `/workspace`.
 - **A fork gets a new identity:** environment ID, session names and, for a VM, machine ID, SSH host keys and random seed.
 - **A fork copies secrets** that are in the workspace. Templates and Boxes' own records never contain any.
 - **Memory is not copied.** Copying a running machine, with its memory and processes, is a separate problem for the VM research lane.
@@ -160,7 +174,8 @@ A fork is an independent environment with a copy of another's files. Both comman
 2. **Jobs:** `exec --detach`, `jobs`, `stop`, `start`, `connect`. Done.
 3. **Copies:** `snapshot` and `fork`. Done.
 4. **Remote:** the same commands over SSH, with client operation IDs, and `forward`. Done, and tried against Threadripper.
-5. **Container and VM backends.**
+5. **Container backend.** Done, on Threadripper.
+6. **VM backend.**
 
 Steps 1 to 3 need no Google Cloud resource. Step 1 was accepted on these tests:
 
@@ -176,6 +191,10 @@ Steps 1 to 3 need no Google Cloud resource. Step 1 was accepted on these tests:
 - **Plain files instead of SQLite.** Rename makes one file atomic, not a change to several records.
 - **A central database on the control host.** A worker's environments would become unusable whenever the control host is down, and the record could disagree with the files.
 - **An environment state for every step.** Doubles the states and still needs an operation record to know how to recover.
+
+- **A container that keeps its own files.** Packages installed inside would last, but copies would lose them silently, and a container that an engine restart ended would need recovery of its own.
+- **A new container for every command.** Leaves nothing running, but a server in a job could not be reached from the session.
+- **Running the host's Git with a safe configuration.** Git has too many settings that run programs, and new versions add more.
 
 ## Open questions
 

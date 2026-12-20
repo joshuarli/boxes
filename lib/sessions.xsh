@@ -80,6 +80,15 @@ export proc end_jobs(tmux: Path, sockets: List[Path], grace_ms: Int) -> Result[U
   Ok()
 }
 
+## Wait until the programs at these sockets have ended, but no longer than this.
+export proc ended(sockets: List[Path], limit_ms: Int) -> Result[Unit, Error] {
+  let deadline = time.now() + limit_ms
+  for socket in sockets {
+    while alive(socket)? and time.now() < deadline { time.sleep(POLL)? }
+  }
+  Ok()
+}
+
 ## Hang up on everything at this socket, as closing a terminal does, and wait for the server to end.
 export proc close(tmux: Path, socket: Path) -> Result[Unit, Error] {
   let deadline = time.now() + CLOSE_LIMIT_MS

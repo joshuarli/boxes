@@ -69,7 +69,7 @@ export const COMMANDS: List[Subcommand] = [
     name: "new", operands: [Operand(name: "NAME", help: "1 to 40 lowercase letters, digits and hyphens, starting with a letter or digit")], trailing: false,
     summary: "Make an environment. Fails if this machine cannot provide the isolation its template requires.",
     flags: [
-      Flag(name: "--template", value: "TEMPLATE", required: false, help: "a file in templates/, without .toml; native runs commands as you, with no isolation"),
+      Flag(name: "--template", value: "TEMPLATE", required: false, help: "a file in templates/, without .toml; native runs commands as you, with no isolation; container runs them as you in a container, which needs Linux and ctrs"),
       Flag(name: "--snapshot", value: "SNAPSHOT", required: false, help: "instead of a template, take files, template and isolation from a snapshot"),
       FULL_COPY,
     ],
@@ -79,20 +79,20 @@ export const COMMANDS: List[Subcommand] = [
   Subcommand(
     name: "ls", operands: [], trailing: false,
     summary: "List environments. Changes nothing.",
-    flags: [Flag(name: "--json", value: "", required: false, help: "print one JSON object: {schema, environments: [the object inspect prints, without schema]}")],
+    flags: [Flag(name: "--json", value: "", required: false, help: "print one JSON object: {schema, environments: [the object inspect prints, without schema and address]}")],
     environment: [DATA],
     example: "boxes ls --json",
   ),
   Subcommand(
     name: "inspect", operands: [EXISTING], trailing: false,
     summary: "Show one environment. Changes nothing.",
-    flags: [Flag(name: "--json", value: "", required: false, help: "print one JSON object: {schema, name, id, isolation, state, template, created, workspace, operation}")],
+    flags: [Flag(name: "--json", value: "", required: false, help: "print one JSON object: {schema, name, id, isolation, state, template, created, workspace, address, operation}; address is where the machine reaches the environment's ports, and empty while its container does not run")],
     environment: [DATA],
     example: "boxes inspect xsh --json",
   ),
   Subcommand(
     name: "exec", operands: [EXISTING], trailing: true,
-    summary: "Run a command in an environment's workspace and exit with its status. 125 means boxes failed first; 126 and 127 mean the command could not be run or found.",
+    summary: "Run a command in an environment's workspace and exit with its status. 125 means boxes failed first; 126 and 127 mean the command could not be run or found. A container's command gets none of your environment variables except TERM, and goes on running if boxes is killed or interrupted without a terminal.",
     flags: [Flag(name: "--detach", value: "", required: false, help: "run it as a job that outlives this terminal, without input, and print the job's number")],
     environment: [DATA],
     example: "boxes exec xsh -- git status",
@@ -134,7 +134,7 @@ export const COMMANDS: List[Subcommand] = [
   ),
   Subcommand(
     name: "stop", operands: [EXISTING], trailing: false,
-    summary: "End an environment's jobs and session and refuse new commands until boxes start. Keeps its files. Commands run by exec without --detach are not ended.",
+    summary: "End an environment's jobs and session and refuse new commands until boxes start. Keeps its files. Removes a container, with everything that runs in it and its files outside the workspace and home directory. In a native environment, commands run by exec without --detach are not ended.",
     flags: [],
     environment: [DATA],
     example: "boxes stop xsh",
@@ -148,14 +148,14 @@ export const COMMANDS: List[Subcommand] = [
   ),
   Subcommand(
     name: "rm", operands: [EXISTING], trailing: false,
-    summary: "Remove an environment and its files. Refuses unless everything in it is committed and pushed. Files that Git ignores are not checked. Refuses while a job or its session is running. Commands run by exec without --detach are not noticed.",
+    summary: "Remove an environment and its files. Refuses unless everything in it is committed and pushed. Files that Git ignores are not checked. Refuses while a job or its session is running. In a native environment, commands run by exec without --detach are not noticed.",
     flags: [Flag(name: "--discard", value: "", required: false, help: "remove it even if that loses work, and end its jobs and session")],
     environment: [DATA],
     example: "boxes rm xsh",
   ),
   Subcommand(
     name: "fork", operands: [EXISTING], trailing: false,
-    summary: "Copy an environment's files to new environments, all or none, and print their names. Secrets in its workspace are copied too, and absolute paths in files and links still lead to the original. Refuses while a job or its session runs, or if a file changes during the copy.",
+    summary: "Copy an environment's workspace to new environments, all or none, and print their names. Secrets in it are copied too, and absolute paths in files and links still lead to the original. Refuses while a job or its session runs, or if a file changes during the copy.",
     flags: [
       Flag(name: "--name", value: "NEW_NAME", required: false, help: "make one copy with this name"),
       Flag(name: "--count", value: "N", required: false, help: "make N copies, named NAME-1, NAME-2 and so on, skipping names in use"),
@@ -187,7 +187,7 @@ export const COMMANDS: List[Subcommand] = [
   ),
   Subcommand(
     name: "forward", operands: [EXISTING, Operand(name: "PORTS", help: "LOCAL_PORT:REMOTE_PORT")], trailing: false,
-    summary: "Make a port of the machine that --host names reachable on this one, at 127.0.0.1 only, until interrupted. A native environment shares its host's ports.",
+    summary: "Make a port of the machine that --host names reachable on this one, at 127.0.0.1 only, until interrupted. A native environment shares its host's ports. In a container, the server must listen on 0.0.0.0 rather than 127.0.0.1.",
     flags: [],
     environment: [],
     example: "boxes --host threadripper forward xsh 8080:3000",
