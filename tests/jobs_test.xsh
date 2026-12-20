@@ -133,7 +133,8 @@ test a_background_process_that_outlives_its_job_is_killed_too {
     let stubborn = f"trap '' TERM HUP; echo $$ >{dir}/pid; while :; do sleep 0.1; done"
     sessions.start(tmux, dir / "s", dir, ["sh", "-c", "sh -c \"$1\" & wait", "sh", stubborn])?
     support.appears(dir / "pid")?
-    sessions.end_jobs(tmux, [dir / "s"], 300)?
+    # The job's shell has this long to record its status.
+    sessions.end_jobs(tmux, [dir / "s"], 3000)?
     assert (dir / "status").read_text()? == "143\n"
     support.disappears(dir / "pid")?
   }

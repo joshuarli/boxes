@@ -116,3 +116,88 @@ test repeating_a_running_operation_waits_for_its_result {
     assert support.names(data / "environments")?.len() == 3
   }
 }
+
+proc no_step(step: Str) -> Result[Unit, Error] {
+  Ok()
+}
+
+proc directory(data: Path) -> engine.DataDirectory {
+  engine.DataDirectory(path: data, explicit: true)
+}
+
+test rm_leaves_an_environment_that_got_the_name_while_it_checked {
+  tempdir dir {
+    let data = support.data_directory(dir)?
+    let _ = support.succeed(data, ["new", "box", "--template", "native"])?
+    let _ = support.succeed(data, ["exec", "box", "--", "mkdir", ".git"])?
+    let programs = engine.programs_in(fs.cwd()? / ".tools/bin")
+    let git = dir / "git"
+    git.write(f"#!/bin/sh\nboxes='{fs.cwd()?}/bin/boxes'\n" + r"""[ -e "$0.ran" ] || { : >"$0.ran"; "$boxes" rm box --discard && "$boxes" new box --template native; } >/dev/null
+exit 1
+""")?
+    git.chmod(0o755)?
+    let outcome = env ({BOXES_DATA: data}) { engine.remove(directory(data), "box", false, {...programs, git: git}, engine.new_id()?, no_step) }?
+    match outcome {
+      Err(failure) => { assert failure.message == "another command removed box" }
+      Ok(_) => { test.fail("the other environment was removed") }
+    }
+    assert support.succeed(data, ["ls"])? == "box  running  native\n" and support.names(data / "locks")? == []
+  }
+}
+
+# As another command does that takes this one for dead.
+proc undo_meanwhile(step: Str) -> Result[Unit, Error] {
+  if step == "files" {
+    with db = sqlite.open(Path(env.get("BOXES_DATA")?) / "state.sqlite", mode: .ReadWrite)? {
+      let _ = db.execute("DELETE FROM claims")?
+      let _ = db.execute("UPDATE operations SET result = 'undone', made = '', finished_ms = 1")?
+    }?
+  }
+  Ok()
+}
+
+test an_operation_that_was_undone_while_it_ran_does_not_succeed {
+  tempdir dir {
+    let data = support.data_directory(dir)?
+    let _ = support.succeed(data, ["new", "box", "--template", "native"])?
+    let programs = engine.programs_in(fs.cwd()? / ".tools/bin")
+    let outcome = env ({BOXES_DATA: data}) { engine.fork(directory(data), "box", engine.Numbered(2), true, programs, engine.new_id()?, undo_meanwhile) }?
+    match outcome {
+      Err(failure) => { assert "another command undid this one" in failure.message }
+      Ok(_) => { test.fail("the fork was recorded") }
+    }
+    assert support.succeed(data, ["ls"])? == "box  running  native\n"
+    assert support.names(data / "environments")?.len() == 1 and support.names(data / "locks")? == []
+  }
+}
+
+test a_job_that_could_not_be_started_is_started_by_repeating_the_command {
+  tempdir dir {
+    let data = support.data_directory(dir)?
+    let _ = support.succeed(data, ["new", "box", "--template", "native"])?
+    let programs = engine.programs_in(fs.cwd()? / ".tools/bin")
+    let tmux = dir / "tmux"
+    tmux.write("#!/bin/sh\nexit 1\n")?
+    tmux.chmod(0o755)?
+    let argv = ["echo", "ran"]
+    assert engine.start_job(directory(data), {...programs, tmux: tmux}, "box", argv, ID) is Err(_)
+    assert support.succeed(data, ["jobs", "ls", "box"])? == ""
+    assert engine.start_job(directory(data), programs, "box", argv, ID)? == 1
+    assert support.boxes(data, ["jobs", "wait", "box", "1"])?.code == 0
+    assert support.succeed(data, ["jobs", "logs", "box", "1"])? == "ran\n"
+  }
+}
+
+test repeating_a_detached_job_after_its_environment_was_replaced_starts_nothing {
+  tempdir dir {
+    let data = support.data_directory(dir)?
+    let _ = support.succeed(data, ["new", "box", "--template", "native"])?
+    let detach = ["--operation", ID, "exec", "--detach", "box", "--", "true"]
+    assert support.succeed(data, detach)? == "1\n"
+    let _ = support.boxes(data, ["jobs", "wait", "box", "1"])?
+    let _ = support.succeed(data, ["rm", "box", "--discard"])?
+    let _ = support.succeed(data, ["new", "box", "--template", "native"])?
+    assert support.succeed(data, detach)? == "1\n"
+    assert support.succeed(data, ["jobs", "ls", "box"])? == ""
+  }
+}
