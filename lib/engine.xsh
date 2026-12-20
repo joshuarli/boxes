@@ -121,8 +121,10 @@ pure integer_cell(cell: Any) -> Result[Int, Error] {
 }
 
 ## A new ID for an environment, a snapshot or an operation.
+# XSH seeds `random.bytes` from the clock alone, so two processes that start together can draw the same bytes.
 export proc new_id() -> Result[Str, Error] {
-  Ok(hash.sha256(random.bytes(32)?).hex()[0..16])
+  let here = bytes.from_text(f"{process.current_pid()?} {time.now()}")
+  Ok(hash.sha256(bytes.concat([random.bytes(32)?, here])).hex()[0..16])
 }
 
 ## The ID under which a command is recorded when the caller chose `given`. It depends on the whole command, so
