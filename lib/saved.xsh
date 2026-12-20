@@ -4,7 +4,9 @@
 const NAMED = 5
 
 proc git_output(git: List[Str], argv: List[Str]) [process, env, error] -> Result[Str, Error] {
-  let words = git + ["-c", "core.fsmonitor=false"] + argv
+  # Git's untracked cache names the directory it was made in and warns in any other, such as a container's. Without the
+  # optional locks, turning it off for this check does not also drop it from the index.
+  let words = git + ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false"] + argv
   # A caller's own repository variables would make git answer about another checkout.
   let out = run.text env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR -u GIT_NAMESPACE @words
   Ok(out)
