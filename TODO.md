@@ -1,16 +1,16 @@
 Prefix: BOX
-Next: 25
+Next: 26
 
 # TODO
 
 ### BOX-1 · P2 · Build the control host's Alpine image
 
 - **Area:** Infrastructure / image
-- **Where:** docs/rfc/BOX-1-alpine-image.md; image/ (new)
-- **Problem:** The host runs Google's Ubuntu image, and provisioning cannot run on it because GitHub has no IPv6 addresses.
-- **Recommendation:** Follow the accepted RFC with the disk that usr's host/alpine/disk.sh builds: pass it a finishing script for what only Google Cloud needs, and keep the lock here and the store on Threadripper. The builder already verifies a boot on new firmware and removes host keys, machine ID, random seed, Tailscale state, logs and passwords; still check the finished image for them. Put the authorized key in with the finishing script, since no account has a password. Do not touch the live VM in this ticket.
+- **Where:** image/; docs/rfc/BOX-1-alpine-image.md
+- **Problem:** The image is built from a lock and qualified offline, but it is not ready to replace the host. `boxes` is not on it, so nothing sets BOXES_DATA to the data disk or refuses to run without it. Google's import, its IPv4 and IPv6 leases and its MTU have never been tried, and an image without a working network locks everybody out, because no account has a password.
+- **Recommendation:** Put `boxes` and its pinned tools on the image, set BOXES_DATA to /var/lib/boxes, and add the refusal without a data disk to `make image-qualify`. Then import the image and boot it on a throwaway instance, log in with the real key over IPv6, and delete the instance and the image. Do not touch the live VM in this ticket.
 - **Fix with:** none
-- **Effort:** L
+- **Effort:** M
 - **Design:** docs/rfc/BOX-1-alpine-image.md
 
 ### BOX-3 · P2 · Replace the Ubuntu VM with the Alpine image
@@ -78,5 +78,14 @@ Next: 25
 - **Problem:** On Threadripper with its disk 99% busy, commands run at the same time sometimes fail with `sqlite.begin: database is locked`: each waits at most SQLite's default of 5 s, and one commit there can take seconds. The same load also fails some assertions in simultaneous_repetitions_act_once and a_session_survives_a_lost_connection, for reasons nobody has established.
 - **Recommendation:** Record which transactions hold the lock and for how long on a busy disk. First drop those that change nothing: prepare and open_existing take the write lock on every command, only to find that no migration is needed. Then set the wait from what was measured. Find out why the two tests fail.
 - **Fix with:** root-cause
+- **Effort:** S
+
+### BOX-25 · P4 · Drop the workarounds for usr's disk builder
+
+- **Area:** Infrastructure / image
+- **Where:** image/image.xsh (checkout_usr, places); image/guests.xsh (examine); ~/usr host/alpine/disk.sh
+- **Problem:** Image building works around four things in usr's builder. It writes `.work/` into its own checkout and then refuses to run because of it. It cannot be given a short directory for QEMU's sockets. Its seal leaves /var/log/messages behind, which syslog writes again during shutdown, and does not give freed blocks back, so deleted host keys stay readable in the raw disk. The last two affect every disk usr builds.
+- **Recommendation:** Fix these in usr, the seal first, then move USR_REVISION and delete the workarounds. Keep the examination here, because it checks the result from outside.
+- **Fix with:** none
 - **Effort:** S
 
