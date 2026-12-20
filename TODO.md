@@ -1,5 +1,5 @@
 Prefix: BOX
-Next: 23
+Next: 24
 
 # TODO
 
@@ -69,4 +69,13 @@ Next: 23
 - **Recommendation:** Find a second consumer, since Buildlib adds an abstraction only when two need it. Then move fetch, extract and link into a Buildlib module and leave only the tool list here.
 - **Fix with:** none
 - **Effort:** M
+
+### BOX-23 · P3 · Wait longer than a slow disk for the record's lock
+
+- **Area:** Core product / reliability
+- **Where:** lib/engine.xsh (prepare, open_to_read, open_existing, make)
+- **Problem:** On Threadripper with its disk 99% busy, commands run at the same time sometimes fail with `sqlite.begin: database is locked`: each waits at most SQLite's default of 5 s, and one commit there can take seconds. The same load also fails some assertions in simultaneous_repetitions_act_once and a_session_survives_a_lost_connection, for reasons nobody has established.
+- **Recommendation:** Record which transactions hold the lock and for how long on a busy disk. First drop those that change nothing: prepare and open_existing take the write lock on every command, only to find that no migration is needed. Then set the wait from what was measured. Find out why the two tests fail.
+- **Fix with:** root-cause
+- **Effort:** S
 

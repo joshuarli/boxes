@@ -1,5 +1,7 @@
 .DEFAULT_GOAL := help
 TMPDIR := $(CURDIR)/.work/tmp
+# The tests start tmux, whose socket paths may have about 100 bytes. A checkout inside an environment is too deep.
+TEST_TMPDIR := $(HOME)/.s/boxes
 BUILDLIB := sh bootstrap/buildlib-tasks
 INFRA := .tools/bin/xsh infra/infra.xsh --
 export TMPDIR
@@ -19,13 +21,14 @@ help:
 	  'make infra-apply   show the saved plan, ask, then apply exactly that' \
 	  'make infra-output  print the recorded addresses'
 
-$(TMPDIR):
+$(TMPDIR) $(TEST_TMPDIR):
 	@mkdir -p "$@"
 
 setup: | $(TMPDIR)
 	@$(BUILDLIB) tools/setup.xsh
 
-check lint test: | $(TMPDIR)
+check lint test: TMPDIR := $(TEST_TMPDIR)
+check lint test: | $(TMPDIR) $(TEST_TMPDIR)
 	@$(BUILDLIB) tools/tasks.xsh run $@
 
 # Hosted runners let only root create a network namespace.
