@@ -1,16 +1,7 @@
 Prefix: BOX
-Next: 19
+Next: 20
 
 # TODO
-
-### BOX-17 · P2 · Run environments in containers
-
-- **Area:** CLI / lifecycle
-- **Where:** lib/engine.xsh; templates/; docs/rfc/BOX-5-lifecycle.md
-- **Problem:** The only isolation class is native, so every environment can read the owner's files and shares the host's packages and ports.
-- **Recommendation:** Deliver the container half of step 5 of the RFC on Threadripper. First choose the runtime from what the fleet already owns, starting with ctrs, and record the choice in the RFC. Then make a container template, run exec, jobs and connect inside it, copy its workspace, and forward to its ports. Test that a host without the runtime refuses the template.
-- **Fix with:** none
-- **Effort:** L
 
 ### BOX-1 · P2 · Build the control host's Alpine image
 
@@ -32,6 +23,7 @@ Next: 19
 - **Fix with:** none
 - **Effort:** M
 - **Blocked by:** BOX-1, owner: approve deleting the Ubuntu disk after seeing the verified backup
+
 ### BOX-4 · P2 · Bring the host under IaC
 
 - **Area:** Infrastructure / ownership
@@ -41,7 +33,6 @@ Next: 19
 - **Fix with:** none
 - **Effort:** M
 - **Blocked by:** BOX-3
-
 ### BOX-9 · P2 · Extract the server disk builder and control-plane profile into usr
 
 - **Area:** Infrastructure / image
@@ -59,6 +50,15 @@ Next: 19
 - **Problem:** Forks need a filesystem that can clone and a VM backend, and neither is chosen. Threadripper's root is ext4, which cannot clone. The fleet has paused SmolVM changes and plans its own microVM comparison.
 - **Recommendation:** On a disposable XFS volume on Threadripper, measure cloning a real workspace against a full copy, and QCOW2 overlays for six VM forks: time, disk and memory. Give the results to the fleet comparison instead of choosing a backend separately.
 - **Fix with:** make-it-fast
+- **Effort:** M
+
+### BOX-19 · P2 · Give containers an image to develop in
+
+- **Area:** CLI / templates
+- **Where:** templates/container.toml; docs/rfc/BOX-5-lifecycle.md
+- **Problem:** The container template names the plain Alpine image, which has no Git, compiler or agent. Commands never run as root inside, so none of these can be installed there either, and real work needs an image that has them.
+- **Recommendation:** Build one development image from the package profile that BOX-1 and usr already maintain, publish it to the fleet's registry, and pin its digest in the template. Give it a user and group entry for the owner's ID, because programs such as ssh refuse an ID without a name. Accept it when a fleet repository can be cloned, built and tested in a container.
+- **Fix with:** none
 - **Effort:** M
 
 ### BOX-10 · P3 · Turn Secure Boot back on

@@ -108,7 +108,7 @@ test repeating_a_running_operation_waits_for_its_result {
     let data = support.data_directory(dir)?
     let _ = support.succeed(data, ["new", "box", "--template", "native"])?
     let root = fs.cwd()?
-    let programs = engine.Programs(git: root / ".tools/bin/git", tmux: root / ".tools/bin/tmux")
+    let programs = engine.programs_in(root / ".tools/bin")
     let directory = engine.DataDirectory(path: data, explicit: true)
     let names = env ({BOXES_DATA: data}) { engine.fork(directory, "box", engine.Numbered(2), true, programs, engine.operation_id(ID, ["fork", "box", "--count", "2"])?, repeat_meanwhile)? }?
     support.appears(dir / "repeated")?

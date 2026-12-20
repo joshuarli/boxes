@@ -24,7 +24,16 @@ bin/boxes ls
 bin/boxes rm demo
 ```
 
-An environment is a named workspace. The `native` template, the only one so far, separates nothing: commands run as you, directly on your machine. `rm` refuses when it finds work that is not committed and pushed, or cannot tell, unless you pass `--discard`. It does not count files that Git ignores. An interrupted command needs no repair: Ctrl-C undoes a half-made environment or copy, and repeating an interrupted `rm` finishes it.
+An environment is a named workspace. The `native` template separates nothing: commands run as you, directly on your machine. `rm` refuses when it finds work that is not committed and pushed, or cannot tell, unless you pass `--discard`. It does not count files that Git ignores. An interrupted command needs no repair: Ctrl-C undoes a half-made environment or copy, and repeating an interrupted `rm` finishes it.
+
+On a Linux machine that runs [ctrs](https://github.com/joshuarli/ctrs), such as Threadripper, the `container` template keeps commands away from your files:
+
+```sh
+bin/boxes new demo --template container
+bin/boxes exec demo -- sh -c 'id; ls /workspace'
+```
+
+Commands run as you, see the workspace at `/workspace`, have a home directory of their own, and get none of your environment variables. Only those two directories last: `stop` removes the container, and the next command after `start` makes a new one. Nobody is root inside, so programs must come with the image, which the [template](templates/container.toml) names. The image so far is plain Alpine Linux, without even Git. A container can use the internet and reach other containers. It shares the host's kernel, so do not trust it with hostile code.
 
 For work that should outlive your terminal, run a job or open a session:
 

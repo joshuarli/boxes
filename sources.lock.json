@@ -135,6 +135,26 @@
       "program": "gcloud-python",
       "member": "python/bin/python3.14",
       "purpose": "Runs gcloud. The owned CPython 3.15.1 cannot: its rustls-backed ssl module raises NotImplementedError when gcloud sets SSLContext.options."
+    },
+    {
+      "name": "ctrs-aarch64-unknown-linux-musl",
+      "version": "7d96729a1c1dbfd9c8843b26466eb4b8fa8c1a90",
+      "url": "https://github.com/joshuarli/ctrs/releases/download/release-7d96729a1c1dbfd9c8843b26466eb4b8fa8c1a90/ctrs-aarch64-unknown-linux-musl.tar.xz",
+      "size": 2821256,
+      "sha256": "285a77733a99649b8bd22442adce3a59b568376f77a2afff40edcc2ad666e0d6",
+      "target": "aarch64-unknown-linux-musl",
+      "program": "ctrs",
+      "member": "ctrs-aarch64-unknown-linux-musl"
+    },
+    {
+      "name": "ctrs-x86_64-unknown-linux-musl",
+      "version": "7d96729a1c1dbfd9c8843b26466eb4b8fa8c1a90",
+      "url": "https://github.com/joshuarli/ctrs/releases/download/release-7d96729a1c1dbfd9c8843b26466eb4b8fa8c1a90/ctrs-x86_64-unknown-linux-musl.tar.xz",
+      "size": 3287044,
+      "sha256": "58580ba819278b2e96afae6e5c37a793e6caccebb91df4cfc71c6707eb2b1656",
+      "target": "x86_64-unknown-linux-musl",
+      "program": "ctrs",
+      "member": "ctrs-x86_64-unknown-linux-musl"
     }
   ]
 }

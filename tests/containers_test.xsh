@@ -1,0 +1,237 @@
+use containers
+use remote
+use support
+
+type Reachable = {address: Str}
+type Ending = {body: Str, expected: Int}
+type Checkout = {root: Path, data: Path, engine: Path}
+
+proc setup(dir: Path) -> Result[Checkout, Error] {
+  Ok(Checkout(root: support.with_engine(dir)?, data: support.data_directory(dir)?, engine: dir / "engine"))
+}
+
+proc boxes(at: Checkout, argv: List[Str]) -> Result[support.Outcome, Error] {
+  support.boxes_of(at.root, at.data, argv)
+}
+
+proc succeed(at: Checkout, argv: List[Str]) -> Result[Str, Error] {
+  let out = boxes(at, argv)?
+  if out.code != 0 { test.fail(f"boxes {argv.join(" ")} exited {out.code}: {out.stderr}") }
+  Ok(out.stdout)
+}
+
+proc make(dir: Path) -> Result[Checkout, Error] {
+  let at = setup(dir)?
+  let _ = succeed(at, ["new", "box", "--template", "container"])?
+  Ok(at)
+}
+
+proc containers_up(at: Checkout) -> Result[Int, Error] {
+  Ok(support.names(at.engine / "up")?.len())
+}
+
+proc calls(at: Checkout, verb: Str) -> Result[Int, Error] {
+  Ok((at.engine / "calls").read_text()?.lines() |> where { |line| line.starts_with(verb) } |> count())
+}
+
+test a_host_without_an_engine_refuses_the_template {
+  tempdir dir {
+    let at = setup(dir)?
+    (at.engine / "down").write("")?
+    let down = boxes(at, ["new", "box", "--template", "container"])?
+    assert down.code == 1 and "requires container isolation, which this host cannot provide: ctrs version: cannot connect" in down.stderr
+    (at.root / ".tools/bin/ctrs").remove()?
+    let missing = boxes(at, ["new", "box", "--template", "container"])?
+    assert missing.code == 1 and "requires container isolation, which this host cannot provide: there is no " in missing.stderr
+    assert succeed(at, ["ls"])? == ""
+  }
+}
+
+test the_image_is_downloaded_once_and_the_container_started_when_needed {
+  tempdir dir {
+    let at = make(dir)?
+    let _ = succeed(at, ["new", "other", "--template", "container"])?
+    assert calls(at, "pull")? == 1
+    let _ = succeed(at, ["ls"])?
+    let _ = succeed(at, ["jobs", "ls", "box"])?
+    assert json.decode(succeed(at, ["inspect", "box", "--json"])?)?.require(Reachable)?.address == ""
+    assert containers_up(at)? == 0
+    for _i in range(2) { let _ = succeed(at, ["exec", "box", "--", "true"])? }
+    assert calls(at, "run")? == 1 and containers_up(at)? == 1
+    assert "isolation  container" in succeed(at, ["inspect", "box"])? and "address    172.17.0.9" in succeed(at, ["inspect", "box"])?
+  }
+}
+
+test exec_returns_the_commands_status_or_125 {
+  tempdir dir {
+    let at = make(dir)?
+    assert boxes(at, ["exec", "box", "--", "sh", "-c", "exit 7"])?.code == 7
+    let _ = succeed(at, ["exec", "box", "--", "sh", "-c", "echo $BOXES_ENVIRONMENT >made"])?
+    assert succeed(at, ["exec", "box", "--", "cat", "made"])? == "box\n"
+    (at.engine / "down").write("")?
+    let failed = boxes(at, ["exec", "box", "--", "true"])?
+    assert failed.code == 125 and "cannot connect" in failed.stderr
+  }
+}
+
+test a_job_runs_inside_and_killing_it_ends_it_there {
+  tempdir dir {
+    let at = make(dir)?
+    assert succeed(at, ["exec", "--detach", "box", "--", "sh", "-c", "echo out; exit 7"])? == "1\n"
+    assert boxes(at, ["jobs", "wait", "box", "1"])?.code == 7
+    assert succeed(at, ["jobs", "logs", "box", "1"])? == "out\n"
+    assert "1  exited 7  sh -c echo out" in succeed(at, ["jobs", "ls", "box"])?
+    let _ = succeed(at, ["exec", "--detach", "box", "--", "sh", "-c", "sleep 300 & echo $! >child; wait"])?
+    let workspace = Path(succeed(at, ["exec", "box", "--", "pwd", "-P"])?.trim())
+    support.appears(workspace / "child")?
+    let _ = succeed(at, ["jobs", "kill", "box", "2"])?
+    assert "2  killed 143  " in succeed(at, ["jobs", "ls", "box"])?
+    support.disappears(workspace / "child")?
+    assert containers_up(at)? == 1
+  }
+}
+
+# Like Docker's client, ctrs exits 0 when a signal ends it.
+test a_command_whose_client_was_interrupted_did_not_succeed {
+  tempdir dir {
+    let client = dir / "ctrs"
+    for ending in [Ending(body: "exit 0", expected: 0), Ending(body: "exit 10", expected: 10), Ending(body: "kill -TERM $PPID; exit 0", expected: 143), Ending(body: "kill -INT $PPID; exit 0", expected: 130)] {
+      client.write(f"#!/bin/sh\n{ending.body}\n")?
+      client.chmod(0o755)?
+      for argv in [containers.job(client, "0123456789abcdef", "box", 1, ["true"]), containers.command(client, "0123456789abcdef", "box", false, ["true"])] {
+        let out = run.capture --text @argv
+        assert out.status.exit_code()? == ending.expected
+      }
+    }
+  }
+}
+
+test stop_ends_everything_in_the_container {
+  tempdir dir {
+    let at = make(dir)?
+    let _ = succeed(at, ["exec", "--detach", "box", "--", "sleep", "300"])?
+    let _ = succeed(at, ["exec", "box", "--", "touch", "kept"])?
+    let _ = succeed(at, ["stop", "box"])?
+    assert containers_up(at)? == 0
+    assert "1  killed" in succeed(at, ["jobs", "ls", "box"])?
+    assert boxes(at, ["exec", "box", "--", "true"])?.code == 125 and containers_up(at)? == 0
+    let _ = succeed(at, ["start", "box"])?
+    assert containers_up(at)? == 0
+    assert succeed(at, ["exec", "box", "--", "ls"])? == "kept\n" and containers_up(at)? == 1
+  }
+}
+
+test an_interrupted_exec_reports_the_signal_and_passes_input {
+  tempdir dir {
+    let at = make(dir)?
+    let entry = at.root / "bin/boxes"
+    let script = r""""$0" exec box -- sh -c 'echo ready; sleep 300' >"$1" </dev/null & p=$!; while [ ! -s "$1" ]; do sleep 0.05; done; kill -TERM $p; wait $p"""
+    let out = env ({BOXES_DATA: at.data}) { run.capture --text sh -c $script $entry (dir / "out") }?
+    assert out.status.exit_code()? == 143
+    let counted = env ({BOXES_DATA: at.data}) { run.text sh -c r"""printf 'a\nb\n' | "$0" exec box -- grep -c .""" $entry }?
+    assert counted == "2\n"
+    let _ = succeed(at, ["stop", "box"])?
+  }
+}
+
+# A command goes on running when the client that started it disappears.
+test work_in_the_container_prevents_copying_and_removal {
+  tempdir dir {
+    let at = make(dir)?
+    let flags = support.copy_flags(dir)?
+    let entry = at.root / "bin/boxes"
+    env ({BOXES_DATA: at.data}) { run sh -c r""""$0" exec box -- sh -c 'echo $$; exec sleep 300' >"$1" 2>/dev/null </dev/null & p=$!; while [ ! -s "$1" ]; do sleep 0.05; done; kill -KILL $p""" $entry (dir / "left") }?
+    assert "box was not removed: a command is running in it. Run boxes stop box first" in boxes(at, ["rm", "box"])?.stderr
+    assert "box cannot be copied: a command is running in it" in boxes(at, ["fork", "box", "--name", "two"] + flags)?.stderr
+    let _ = succeed(at, ["stop", "box"])?
+    support.disappears(dir / "left")?
+    let _ = succeed(at, ["rm", "box"])?
+  }
+}
+
+test rm_runs_git_in_a_container_too {
+  tempdir dir {
+    let at = make(dir)?
+    let _ = succeed(at, ["exec", "box", "--", "git", "init", "-q"])?
+    let _ = succeed(at, ["exec", "box", "--", "touch", "new"])?
+    assert "it has uncommitted changes" in boxes(at, ["rm", "box"])?.stderr
+    assert "/opt/boxes-git/bin/git -C /workspace" in (at.engine / "calls").read_text()?
+    # Only the environment's own container is left.
+    assert containers_up(at)? == 1
+    let _ = succeed(at, ["exec", "box", "--", "rm", "new"])?
+    let _ = succeed(at, ["rm", "box"])?
+    assert containers_up(at)? == 0 and support.names(at.data / "environments")?.is_empty()
+  }
+}
+
+test a_copy_has_a_container_of_its_own {
+  tempdir dir {
+    let at = make(dir)?
+    let flags = support.copy_flags(dir)?
+    let _ = succeed(at, ["exec", "box", "--", "touch", "shared"])?
+    let _ = succeed(at, ["fork", "box", "--name", "two"] + flags)?
+    let _ = succeed(at, ["snapshot", "save", "box", "--name", "saved"] + flags)?
+    let _ = succeed(at, ["exec", "two", "--", "touch", "own"])?
+    assert containers_up(at)? == 2
+    assert succeed(at, ["exec", "box", "--", "ls"])? == "shared\n"
+    assert succeed(at, ["exec", "two", "--", "ls"])? == "own\nshared\n"
+    assert "two  running  container" in succeed(at, ["ls"])?
+    (at.engine / "down").write("")?
+    let refused = boxes(at, ["new", "three", "--snapshot", "saved"] + flags)?
+    assert refused.code == 1 and "requires container isolation, which this host cannot provide" in refused.stderr
+  }
+}
+
+test a_removal_that_the_engine_interrupted_is_finished_later {
+  tempdir dir {
+    let at = make(dir)?
+    let _ = succeed(at, ["exec", "box", "--", "touch", "work"])?
+    (at.engine / "down").write("")?
+    assert boxes(at, ["rm", "box", "--discard"])?.code == 1
+    assert "box  running  container  (rm interrupted)" in succeed(at, ["ls"])?
+    assert containers_up(at)? == 1
+    (at.engine / "down").remove()?
+    let _ = succeed(at, ["rm", "box", "--discard"])?
+    assert containers_up(at)? == 0 and support.names(at.data / "environments")?.is_empty() and succeed(at, ["ls"])? == ""
+  }
+}
+
+# The owner's own tmux configuration applies, and tmux runs on this machine.
+test every_window_of_a_session_is_in_the_container {
+  tempdir dir {
+    let at = make(dir)?
+    (dir / ".tmux.conf").write(f"set -g default-command 'touch {dir}/outside; sleep 5'\n")?
+    let tmux = at.root / ".tools/bin/tmux"
+    let terminal = dir / "t"
+    let entry = at.root / "bin/boxes"
+    env ({BOXES_DATA: at.data, HOME: dir, XDG_CONFIG_HOME: dir}) { run $tmux -S $terminal -f /dev/null new-session -d -- $entry connect box }?
+    let session = at.data / "tmux" / support.names(at.data / "environments")?[0]
+    for opened in [1, 2] {
+      for _i in range(200) {
+        if calls(at, "exec --interactive --tty")? == opened { break }
+        time.sleep(50ms)?
+      }
+      assert calls(at, "exec --interactive --tty")? == opened
+      if opened == 1 { run $tmux -S $session new-window }
+    }
+    assert !(dir / "outside").exists()?
+    run $tmux -S $terminal kill-server
+    let _ = succeed(at, ["stop", "box"])?
+  }
+}
+
+test simultaneous_removals_all_report_success {
+  tempdir dir {
+    let at = make(dir)?
+    let _ = succeed(at, ["exec", "box", "--", "git", "init", "-q"])?
+    let statuses = range(6) |> par-map(jobs: 6) { |_i| boxes(at, ["--operation", "b000000000000001", "rm", "box"])?.code }
+    assert statuses == [0 for _i in range(6)]
+    assert support.names(at.data / "environments")?.is_empty() and support.names(at.data / "locks")?.is_empty()
+    assert containers_up(at)? == 0
+  }
+}
+
+test a_tunnel_leads_to_the_container {
+  let words = remote.tunnel(p"/ssh", "far", 8080, "172.17.0.9", 3000)
+  assert "127.0.0.1:8080:172.17.0.9:3000" in words
+}
