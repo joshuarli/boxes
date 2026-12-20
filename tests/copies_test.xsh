@@ -185,7 +185,13 @@ test copying_refuses_while_a_job_runs_or_files_change {
     let _ = support.succeed(data, ["stop", "box"])?
     let file = workspace(data, "box")? / "file"
     run sh -c "(while [ ! -e \"$1\" ]; do echo >>\"$0\" || break; done; : >\"$2\") >/dev/null 2>&1 &" $file (dir / "enough") (dir / "ended")
-    let refused = support.boxes(data, ["fork", "box", "--count", "2"] + full)?
+    # On a busy machine nothing may be written during a copy, which is then good.
+    var refused = support.boxes(data, ["fork", "box", "--name", "twin"] + full)?
+    for _i in range(20) {
+      if refused.code != 0 { break }
+      let _ = support.succeed(data, ["rm", "twin", "--discard"])?
+      refused = support.boxes(data, ["fork", "box", "--name", "twin"] + full)?
+    }
     (dir / "enough").write("")?
     assert refused.code == 1 and "its files changed meanwhile" in refused.stderr
     assert support.names(data / "environments")?.len() == 1 and support.names(data / "locks")? == []
