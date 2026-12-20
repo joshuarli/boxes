@@ -33,15 +33,6 @@ Next: 29
 - **Effort:** M
 - **Blocked by:** BOX-3
 
-### BOX-27 · P2 · Bound what exec carries, and end all it started
-
-- **Area:** Core product / reliability
-- **Where:** lib/containers.xsh (command, inside); lib/options.xsh (exec)
-- **Problem:** usr's swarm runs every agent tool call through `boxes exec`. A container engine holds output that its reader has not taken, without limit (joshuarli/ctrs#134), so one command that prints fast can fill the host's memory; on 2026-12-20 that stopped the engine and every container on Threadripper. swarm now cuts output inside the environment and ends what a command started by a variable in /proc, but a process that leaves its session and drops its variables survives, and code that takes over the tool's own process can still send more than the cut.
-- **Recommendation:** Add `boxes exec --timeout SECONDS --max-output BYTES`: run the command in a cgroup of its own inside the container, end the whole cgroup at the limit, and stop reading once the limit is reached, before the engine carries more. Then let swarm use it instead of its own cut and /proc search.
-- **Fix with:** none
-- **Effort:** M
-
 ### BOX-10 · P3 · Turn Secure Boot back on
 
 - **Area:** Infrastructure / security
