@@ -1,5 +1,7 @@
 ##! The boxes command line: one declaration of each command drives parsing, usage and help.
 
+use limits
+
 ## An argument a command requires, by position.
 export type Operand = {name: Str, help: Str}
 
@@ -28,7 +30,7 @@ export type SaveOptions = {name: Str, snapshot: Str, full_copy: Bool}
 export type InspectOptions = {name: Str, json: Bool}
 
 ## The arguments of `exec`.
-export type ExecOptions = {name: Str, argv: List[Str]}
+export type ExecOptions = {name: Str, argv: List[Str], bounds: limits.Limits}
 
 ## The arguments of `jobs wait` and `jobs kill`.
 export type JobOptions = {name: Str, job: Int}
@@ -65,6 +67,8 @@ type Words = {operands: List[Str], flags: Map[Str], trailing: List[Str]}
 const EXISTING = Operand(name: "NAME", help: "an environment that boxes ls lists")
 const JOB = Operand(name: "JOB", help: "a job's number, from boxes jobs ls")
 const FULL_COPY = Flag(name: "--full-copy", value: "", required: false, help: "copy the data of files that this filesystem cannot clone")
+const TIMEOUT = Flag(name: "--timeout", value: "SECONDS", required: false, help: "end the command, and everything it started, after this many seconds, and exit 124")
+const MAX_OUTPUT = Flag(name: "--max-output", value: "BYTES", required: false, help: "pass on at most this many bytes of its output and of its errors each, and end the command, and everything it started, once it writes more; exit 123")
 const DATA = Variable(name: "BOXES_DATA", help: "data directory, which must already hold a .boxes-data file (default: ~/.local/share/boxes, made on first use)")
 
 ## Every command, in help order.
@@ -96,8 +100,8 @@ export const COMMANDS: List[Subcommand] = [
   ),
   Subcommand(
     name: "exec", operands: [EXISTING], trailing: true,
-    summary: "Run a command in an environment's workspace and exit with its status. 125 means boxes failed first; 126 and 127 mean the command could not be run or found. A container's command gets none of your environment variables except TERM, and goes on running if boxes is killed or interrupted without a terminal.",
-    flags: [Flag(name: "--detach", value: "", required: false, help: "run it as a job that outlives this terminal, without input, and print the job's number")],
+    summary: "Run a command in an environment's workspace and exit with its status. 125 means boxes failed first; 126 and 127 mean the command could not be run or found. A container's command gets none of your environment variables except TERM, and goes on running if boxes is killed or interrupted without a terminal. With a limit, everything the command started ends when it does, and its output and errors do not reach a terminal directly. In a container it then runs in a container of its own, with the environment's workspace, home directory and network but its own /tmp and processes, and Ctrl-C ends it; the image needs tee, and setpriv from util-linux or su. In a native environment, a process that starts a session of its own after its parent has exited is not ended.",
+    flags: [Flag(name: "--detach", value: "", required: false, help: "run it as a job that outlives this terminal, without input, and print the job's number"), TIMEOUT, MAX_OUTPUT],
     environment: [DATA],
     example: "boxes exec xsh -- git status",
   ),
@@ -370,6 +374,31 @@ pure forward_request(command: Subcommand, words: Words) -> Request {
   misuse(command, f"PORTS must be two port numbers such as 8080:3000, not {words.operands[1]}")
 }
 
+# A limit, or null when the flag is not given.
+pure limit(words: Words, flag: Flag) -> Result[Int?, Str] {
+  if flag.name not in words.flags { return Ok(null) }
+  let given = words.flags[flag.name]
+  match given.parse_int() {
+    Ok(number) if number > 0 => Ok(number)
+    else => Err(f"{flag.name} must be a positive number of {flag.value.lower()}, not {given}")
+  }
+}
+
+pure exec_request(command: Subcommand, words: Words) -> Request {
+  let seconds = match limit(words, TIMEOUT) {
+    Ok(found) => found
+    Err(problem) => { return misuse(command, problem) }
+  }
+  let bytes = match limit(words, MAX_OUTPUT) {
+    Ok(found) => found
+    Err(problem) => { return misuse(command, problem) }
+  }
+  let selected = ExecOptions(name: words.operands[0], argv: words.trailing, bounds: limits.Limits(seconds:, bytes:))
+  if "--detach" not in words.flags { return Exec(selected) }
+  if limits.any(selected.bounds) { return misuse(command, "--timeout and --max-output do not apply to --detach") }
+  Detach(selected)
+}
+
 pure request(command: Subcommand, words: Words) -> Request {
   let json = "--json" in words.flags
   match command.name {
@@ -380,10 +409,7 @@ pure request(command: Subcommand, words: Words) -> Request {
     "snapshot rm" => SnapshotRemove(words.operands[0])
     "ls" => List(json)
     "inspect" => Inspect(InspectOptions(name: words.operands[0], json:))
-    "exec" => {
-      let selected = ExecOptions(name: words.operands[0], argv: words.trailing)
-      if "--detach" in words.flags { Detach(selected) } else { Exec(selected) }
-    }
+    "exec" => exec_request(command, words)
     "jobs ls" => JobsList(InspectOptions(name: words.operands[0], json:))
     "jobs logs" | "jobs wait" | "jobs kill" => job_request(command, words)
     "connect" => Connect(words.operands[0])

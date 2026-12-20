@@ -6,6 +6,7 @@
 
 use containers
 use copies
+use limits
 use saved
 use sessions
 use templates
@@ -943,6 +944,14 @@ export proc running_environment(data: DataDirectory, programs: Programs, name: S
   }?
   fs.unlock(held)?
   Ok(found)
+}
+
+## The command that runs `argv` under limits in an environment's container, which runs. See containers.limited.
+export proc limited_command(data: DataDirectory, programs: Programs, found: Environment, bounds: limits.Limits, argv: List[Str]) -> Result[List[Str], Error] {
+  var image: Str? = null
+  with db = open_to_read(data)? { image = image_of(db, found.id)? }?
+  if let chosen = image { return containers.limited(programs.ctrs, found.id, found.name, chosen, directory_of(data, Environments, found.id), bounds, argv) }
+  Err(LifecycleError.Refused(f"{found.name} does not run in a container"))
 }
 
 ## Where the ports of an environment can be reached on this machine, or an empty text if nowhere. Starts nothing.

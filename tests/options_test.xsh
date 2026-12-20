@@ -1,3 +1,4 @@
+use limits
 use options
 
 pure refusal(words: List[Str]) -> Str {
@@ -68,6 +69,22 @@ test unknown_and_repeated_arguments_are_refused {
   assert refusal(["inspect", "a", "b"]) == "inspect: unexpected argument b"
   assert refusal(["exec", "box", "true"]) == "exec: unexpected argument true"
   assert refusal(["exec", "box", "--"]) == "exec: missing -- COMMAND"
+}
+
+test exec_takes_limits_that_are_positive_numbers {
+  match options.parse_request(["exec", "--timeout", "5", "--max-output=100", "box", "--", "true"]) {
+    options.Exec(selected) => { assert selected == options.ExecOptions(name: "box", argv: ["true"], bounds: limits.Limits(seconds: 5, bytes: 100)) }
+    else => { test.fail("exec with limits was not accepted") }
+  }
+  match options.parse_request(["exec", "box", "--", "true", "--timeout", "5"]) {
+    options.Exec(selected) => { assert !limits.any(selected.bounds) and selected.argv == ["true", "--timeout", "5"] }
+    else => { test.fail("exec was not accepted") }
+  }
+  assert refusal(["exec", "--timeout", "0", "box", "--", "true"]) == "exec: --timeout must be a positive number of seconds, not 0"
+  assert refusal(["exec", "--max-output", "1k", "box", "--", "true"]) == "exec: --max-output must be a positive number of bytes, not 1k"
+  assert refusal(["exec", "--detach", "--timeout", "5", "box", "--", "true"]) == "exec: --timeout and --max-output do not apply to --detach"
+  let text = options.reference()
+  assert f"after this many seconds, and exit {limits.TIMED_OUT}" in text and f"once it writes more; exit {limits.TOO_MUCH}" in text
 }
 
 test the_options_before_a_command_choose_where_and_under_which_id_it_runs {

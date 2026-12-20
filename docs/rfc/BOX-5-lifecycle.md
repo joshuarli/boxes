@@ -67,6 +67,7 @@ boxes new xsh --template alpine-dev
 boxes ls | inspect ENV | usage [ENV]
 boxes exec ENV -- COMMAND...
 boxes exec --detach ENV -- COMMAND...
+boxes exec --timeout SECONDS --max-output BYTES ENV -- COMMAND...
 boxes jobs ls ENV | logs ENV JOB [-f] | wait ENV JOB | kill ENV JOB
 boxes connect ENV
 boxes stop ENV | start ENV | suspend ENV
@@ -79,6 +80,9 @@ boxes rm ENV
 
 - **Reading never starts anything.** `ls`, `inspect`, `usage`, `jobs ls` and `logs` do not start, wake or repair an environment.
 - **`exec` streams and passes the command's exit status through.** Status 125 means that Boxes failed before the command started, 126 that the command could not be run and 127 that it was not found.
+- **`exec --timeout` and `--max-output` bound a command.** At the time limit, or once the command writes more than the byte limit to its output or to its errors, Boxes ends it and everything it started, says which limit ended it, and exits 124 or 123. At most the limit of each stream is passed on; the rest is read and discarded inside the environment, so no more reaches the engine or the caller. Either flag can be given alone, and neither applies to `--detach`.
+  - In a container, the command runs in a container of its own beside the environment's, with the same workspace, home directory and network but its own `/tmp` and processes. Its first process runs as root with no right but changing user, and runs the command as you with no rights at all, so the command cannot stop, trace or read it. When that first process exits, the kernel ends every process left in the container, including one that left its session and dropped its variables. The image needs `tee`, and `setpriv` from util-linux or BusyBox `su`. `stop` ends such a command, and `rm` and `fork` refuse while one runs.
+  - In a native environment, the command gets a session of its own. At the end Boxes ends every process in that session or its process group, and every process descended from it that is still there. A process that starts a session of its own after its parent has exited is not found: without a container, nothing records it.
 - **`exec` on a stopped environment fails** and names `boxes start`.
 - **`stop`** ends jobs and the session. It ends commands that `exec` runs in the foreground only in a container: Boxes keeps no record of those.
 - **`connect`** attaches to the environment's tmux session, with your own tmux configuration. Losing the connection leaves the session running.

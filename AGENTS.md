@@ -9,6 +9,7 @@ Read the [charter](docs/charter.md) before design decisions and the [roadmap](do
 - `lib/engine.xsh`: environments, and the operations that change them and recover from interruption.
 - `lib/sessions.xsh`: the tmux servers that jobs and interactive sessions run in.
 - `lib/containers.xsh`: the containers that environments can run in, on the ctrs engine.
+- `lib/limits.xsh`: the time and output limits of a command in a native environment.
 - `lib/copies.xsh`: copying a workspace, and noticing that it changed meanwhile.
 - `lib/remote.xsh`: running boxes on another machine over SSH.
 - `templates/`: one file for each way to make an environment.

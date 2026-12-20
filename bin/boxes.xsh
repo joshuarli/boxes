@@ -3,12 +3,13 @@
 use containers
 use doctor
 use engine
+use limits
 use options
 use remote
 use templates
 
 # Two machines work together only with the same version, so raise it whenever what one sends the other changes.
-const VERSION = "0.3.0"
+const VERSION = "0.4.0"
 const SCHEMA = 1
 # The status env, nohup and container runtimes use for their own failure, as opposed to the command's.
 const EXEC_FAILED = 125
@@ -132,13 +133,16 @@ proc start(argv: List[Str]) -> Int {
 
 proc run_exec(selected: options.ExecOptions) -> Result[Int, Error] {
   let using = programs()?
-  let found = engine.running_environment(data_directory()?, using, selected.name)?
+  let data = data_directory()?
+  let found = engine.running_environment(data, using, selected.name)?
+  let limited = limits.any(selected.bounds)
   if found.isolation == templates.Container {
+    if limited { return Ok(start(engine.limited_command(data, using, found, selected.bounds, selected.argv)?)) }
     let terminal = unix.isatty(0) and unix.isatty(1) and unix.isatty(2)
     return Ok(start(containers.command(using.ctrs, found.id, found.name, terminal, selected.argv)))
   }
   cd (Path(found.workspace)) {
-    env ({BOXES_ENVIRONMENT: selected.name}) { start(selected.argv) }?
+    env ({BOXES_ENVIRONMENT: selected.name}) { if limited { limits.run_limited(selected.bounds, selected.argv)? } else { start(selected.argv) } }?
   }
 }
 
@@ -380,7 +384,12 @@ match invocation.request {
   options.New(selected) => { exit finish(run_new(selected), 1)? }
   options.List(as_json) => { exit finish(run_list(as_json), 1)? }
   options.Inspect(selected) => { exit finish(run_inspect(selected), 1)? }
-  options.Exec(selected) => { exit finish(run_exec(selected), EXEC_FAILED)? }
+  options.Exec(selected) => {
+    match run_exec(selected) {
+      Err(failure) if failure.errno == EPIPE => { exit READER_GONE }
+      outcome => { exit finish(outcome, EXEC_FAILED)? }
+    }
+  }
   options.Detach(selected) => { exit finish(run_detach(selected), EXEC_FAILED)? }
   options.JobsList(selected) => { exit finish(run_jobs_list(selected), 1)? }
   options.JobsLogs(selected) => {
