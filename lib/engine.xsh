@@ -14,6 +14,8 @@ const DATABASE = "state.sqlite"
 const MARKER = ".boxes-data"
 const KEEP_OPERATIONS_MS = 2592000000
 const MOST_ENTRIES_TO_FSYNC = 64
+# How long to wait for other commands to write the record. One write can take seconds on a busy disk.
+const RECORD_LIMIT_MS = 60000
 # How long a job has to end by itself once asked.
 const GRACE_MS = 10000
 
@@ -159,6 +161,27 @@ proc migrate(db: SqliteDb) [fs, error] -> Result[Unit, Error] {
   Ok()
 }
 
+# Start a change of the record. Each try waits 5 s, and a signal takes effect between two tries.
+proc begin(db: SqliteDb) -> Result[Unit, Error] {
+  let deadline = time.now() + RECORD_LIMIT_MS
+  while true {
+    match db.begin(mode: .Immediate) {
+      Err(.Busy {..}) if time.now() < deadline => {}
+      outcome => { return outcome }
+    }
+  }
+  Ok()
+}
+
+# Only an upgrade needs the write lock, for which every other command would wait.
+proc upgrade(db: SqliteDb) -> Result[Unit, Error] {
+  if schema_version(db)? == MIGRATIONS.len() { return Ok() }
+  begin(db)?
+  migrate(db)?
+  db.commit()
+  Ok()
+}
+
 pure missing(subject: Subject, name: Str) -> Error {
   LifecycleError.Refused(f"there is no {subject} {name}; see: boxes {if subject == Snapshots { "snapshot " } else { "" }}ls")
 }
@@ -168,7 +191,7 @@ pure changing(subject: Subject, name: Str) -> Error {
   LifecycleError.Refused(f"another command is changing {described}; try again when it ends")
 }
 
-proc prepare(data: DataDirectory) [fs, error] -> Result[Unit, Error] {
+proc prepare(data: DataDirectory) [fs, time, error] -> Result[Unit, Error] {
   if !data.explicit {
     data.path.mkdir(parents: true)?
     data.path.chmod(0o700)?
@@ -178,11 +201,7 @@ proc prepare(data: DataDirectory) [fs, error] -> Result[Unit, Error] {
   (data.path / "environments").mkdir(parents: true)?
   (data.path / "locks").mkdir(parents: true)?
   (data.path / "tmux").mkdir(parents: true)?
-  with db = sqlite.open(data.path / DATABASE)? {
-    db.begin(mode: .Immediate)
-    migrate(db)?
-    db.commit()
-  }?
+  with db = sqlite.open(data.path / DATABASE)? { upgrade(db)? }?
   Ok()
 }
 
@@ -195,7 +214,7 @@ proc has_database(data: DataDirectory) -> Result[Bool, Error] {
 proc open_to_read(data: DataDirectory) -> Result[SqliteDb, Error] {
   let db = sqlite.open(data.path / DATABASE, mode: .ReadWrite)?
   if schema_version(db)? < MIGRATIONS.len() {
-    db.begin(mode: .Immediate)
+    begin(db)?
     migrate(db)?
   }
   Ok(db)
@@ -205,9 +224,7 @@ proc open_to_read(data: DataDirectory) -> Result[SqliteDb, Error] {
 proc open_existing(data: DataDirectory, subject: Subject, name: Str) -> Result[SqliteDb, Error] {
   if !has_database(data)? { return Err(missing(subject, name)) }
   let db = sqlite.open(data.path / DATABASE, mode: .ReadWrite)?
-  db.begin(mode: .Immediate)
-  migrate(db)?
-  db.commit()
+  upgrade(db)?
   Ok(db)
 }
 
@@ -305,7 +322,7 @@ proc delete_files(data: DataDirectory, programs: Programs, claim: Claim) -> Resu
 }
 
 proc finish_stop(db: SqliteDb, operation: Operation) -> Result[Unit, Error] {
-  db.begin(mode: .Immediate)
+  begin(db)?
   for claim in operation.claims {
     let _ = db.execute("UPDATE environments SET state = 'stopped' WHERE id = ?", [claim.id])?
   }
@@ -315,7 +332,7 @@ proc finish_stop(db: SqliteDb, operation: Operation) -> Result[Unit, Error] {
 }
 
 proc finish_removal(db: SqliteDb, operation: Operation) -> Result[Unit, Error] {
-  db.begin(mode: .Immediate)
+  begin(db)?
   for claim in operation.claims {
     let _ = db.execute("DELETE FROM jobs WHERE environment_id = ?", [claim.id])?
     let _ = db.execute(f"DELETE FROM {claim.subject}s WHERE id = ?", [claim.id])?
@@ -327,7 +344,7 @@ proc finish_removal(db: SqliteDb, operation: Operation) -> Result[Unit, Error] {
 
 proc undo(db: SqliteDb, data: DataDirectory, programs: Programs, operation: Operation) -> Result[Unit, Error] {
   for claim in operation.claims { delete_files(data, programs, claim)? }
-  db.begin(mode: .Immediate)
+  begin(db)?
   finish(db, operation, Undone)?
   db.commit()
   Ok()
@@ -519,7 +536,7 @@ proc complete(db: SqliteDb, data: DataDirectory, programs: Programs, operation: 
     CopyOf(source) => { copy_files(data, source, origin, operation.claims, full)? }
   }
   after("files")?
-  db.begin(mode: .Immediate)
+  begin(db)?
   if let CopyOf(source) = basis {
     if copyable(db, data, programs, source)?.id != origin.id {
       return Err(LifecycleError.Refused(f"another command replaced {source.name}"))
@@ -576,7 +593,7 @@ proc make(
   if let Named(name) = wanted { let _ = settle(db, data, programs, subject, name)? }
   if let CopyOf(source) = basis { let _ = settle(db, data, programs, source.subject, source.name)? }
   let lock = lock_file(data, id)
-  db.begin(mode: .Immediate)
+  begin(db)?
   if overtaken(db, id)? { return make(db, data, programs, id, kind, wanted, basis, full, after) }
   delete_stale_locks(db, data)?
   let held = fs.lock(lock)?
@@ -652,7 +669,7 @@ export proc forget(data: DataDirectory, name: Str, programs: Programs, id: Str, 
     if carried_out(db, data, programs, id)? != null { return Ok() }
     let settled = settle(db, data, programs, Snapshots, name)?
     let lock = lock_file(data, id)
-    db.begin(mode: .Immediate)
+    begin(db)?
     if overtaken(db, id)? { return forget(data, name, programs, id, after) }
     delete_stale_locks(db, data)?
     let held = fs.lock(lock)?
@@ -716,7 +733,7 @@ export proc remove(data: DataDirectory, name: Str, discard: Bool, programs: Prog
     }
     let operation = Operation(id:, kind: Remove, claims: [Claim(subject: Environments, name:, id: environment_id)])
     let lock = lock_file(data, operation.id)
-    db.begin(mode: .Immediate)
+    begin(db)?
     if overtaken(db, id)? { return remove(data, name, discard, programs, id, after) }
     delete_stale_locks(db, data)?
     let held = fs.lock(lock)?
@@ -751,7 +768,7 @@ export proc stop(data: DataDirectory, name: Str, programs: Programs, id: Str, af
     if environment_id == null { return Err(missing(Environments, name)) }
     let operation = Operation(id:, kind: Stop, claims: [Claim(subject: Environments, name:, id: environment_id)])
     let lock = lock_file(data, operation.id)
-    db.begin(mode: .Immediate)
+    begin(db)?
     if overtaken(db, id)? { return stop(data, name, programs, id, after) }
     delete_stale_locks(db, data)?
     let held = fs.lock(lock)?
@@ -778,7 +795,7 @@ export proc stop(data: DataDirectory, name: Str, programs: Programs, id: Str, af
 export proc start(data: DataDirectory, name: Str, programs: Programs) -> Result[Unit, Error] {
   with db = open_existing(data, Environments, name)? {
     let _ = settle(db, data, programs, Environments, name)?
-    db.begin(mode: .Immediate)
+    begin(db)?
     let _ = usable(db, data, name, true)?
     let _ = db.execute("UPDATE environments SET state = 'running' WHERE name = ?", [name])?
     db.commit()
@@ -966,7 +983,7 @@ export proc start_job(data: DataDirectory, programs: Programs, name: Str, argv: 
       if carried_out(db, data, programs, id)? != null { return before.parse_int() }
     }
     let _ = running_environment(data, programs, name)?
-    db.begin(mode: .Immediate)
+    begin(db)?
     if overtaken(db, id)? { return start_job(data, programs, name, argv, id) }
     let found = usable(db, data, name, false)?
     number = integer_cell(db.query("SELECT COALESCE(MAX(number), 0) + 1 FROM jobs WHERE environment_id = ?", [found.id])?.rows[0][0])?
