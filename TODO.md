@@ -1,5 +1,5 @@
 Prefix: BOX
-Next: 27
+Next: 29
 
 # TODO
 
@@ -33,15 +33,14 @@ Next: 27
 - **Effort:** M
 - **Blocked by:** BOX-3
 
-### BOX-24 · P2 · Let usr run a swarm over forks
+### BOX-27 · P2 · Bound what exec carries, and end all it started
 
-- **Area:** Core product / agents
-- **Where:** ~/usr tools/agent-run, tools/session; docs/rfc/BOX-5-lifecycle.md
-- **Problem:** Agents have done real tasks in native and container environments, but each was started by hand. `usr swarm --boxes ENV` does not exist. An agent that works for a container from the host also still has file tools and a Git that act on the host, where code from the container can mislead them.
-- **Recommendation:** Design it in usr, which owns agent execution: fork ENV once for each task with `boxes fork --count`, start each agent as a job, then collect each branch and status. Native environments first, because they need nothing new. For containers, first give the agent file and Git tools that go through `boxes exec`, and prove it with a planted Git hook and a planted symbolic link. Ask the agent for streamed output, so that its log shows progress.
+- **Area:** Core product / reliability
+- **Where:** lib/containers.xsh (command, inside); lib/options.xsh (exec)
+- **Problem:** usr's swarm runs every agent tool call through `boxes exec`. A container engine holds output that its reader has not taken, without limit (joshuarli/ctrs#134), so one command that prints fast can fill the host's memory; on 2026-12-20 that stopped the engine and every container on Threadripper. swarm now cuts output inside the environment and ends what a command started by a variable in /proc, but a process that leaves its session and drops its variables survives, and code that takes over the tool's own process can still send more than the cut.
+- **Recommendation:** Add `boxes exec --timeout SECONDS --max-output BYTES`: run the command in a cgroup of its own inside the container, end the whole cgroup at the limit, and stop reading once the limit is reached, before the engine carries more. Then let swarm use it instead of its own cut and /proc search.
 - **Fix with:** none
 - **Effort:** M
-- **Design:** docs/rfc/BOX-5-lifecycle.md
 
 ### BOX-10 · P3 · Turn Secure Boot back on
 
@@ -77,6 +76,15 @@ Next: 27
 - **Where:** lib/engine.xsh (begin, upgrade, open_to_read)
 - **Problem:** A command waits up to 60 s to begin a change, but SQLite's 5 s limit still applies to reading and to committing. With the database locked exclusively for 7.5 s, ls, rm and exec failed with "database is locked", and a reader that held on for 7.5 s made new fail and undo its work. Only a disk that stalls for seconds does this, and nothing is lost.
 - **Recommendation:** Measure SQLite's WAL mode, in which readers and the writer do not wait for each other, against retrying each read and commit. Check that WAL keeps a commit through a power cut, and that docs about copying the data directory name its extra files.
+- **Fix with:** none
+- **Effort:** S
+
+### BOX-28 · P3 · Qualify swarm on a Linux host with real boxes
+
+- **Area:** Core product / agents
+- **Where:** ~/usr tools/swarm; docs/swarm.md
+- **Problem:** usr's swarm and its attack test have run only on a Mac, with a copy of boxes adapted to the Mac's engine and a scripted model. Nothing has run on Linux, with unmodified boxes, or with a real model.
+- **Recommendation:** After BOX-27 or after joshuarli/ctrs#134 is fixed, run `sh tools/swarm/tests/test.sh attacks HOST` and one small real swarm against a container environment on the control host or Threadripper, watching the engine's memory.
 - **Fix with:** none
 - **Effort:** S
 
