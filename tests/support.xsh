@@ -27,11 +27,35 @@ export proc succeed(data: Path, argv: List[Str]) -> Result[Str, Error] {
 
 ## Run one change of the environment `box` and kill it after a step.
 export proc killed_after(action: Str, data: Path, step: Str) -> Result[Unit, Error] {
+  signalled_after(action, data, step, "KILL")
+}
+
+## Run one change of the environment `box` and send it a signal after a step.
+export proc signalled_after(action: Str, data: Path, step: Str, signal: Str) -> Result[Unit, Error] {
   let root = fs.cwd()?
   let xsh = root / ".tools/bin/xsh"
-  let out = env ({XSH_MODULE_PATH: root / "lib"}) { run.capture --text $xsh tools/crash_change.xsh -- $action $data box $step }?
+  let out = env ({XSH_MODULE_PATH: root / "lib"}) { run.capture --text $xsh tools/crash_change.xsh -- $action $data box $step $signal }?
   if out.status.ok { test.fail(f"{action} was not killed after {step}") }
   if out.stderr != "" { test.fail(f"{action} failed before {step}: {out.stderr}") }
+  Ok()
+}
+
+## The flags a copy needs here: none where the filesystem can clone, as on APFS, and `--full-copy` elsewhere.
+export proc copy_flags(dir: Path) -> Result[List[Str], Error] {
+  (dir / "probe").write("x")?
+  match fs.copy_file(dir / "probe", dir / "clone", reflink: "always") {
+    Ok(_) => Ok([])
+    Err(_) => Ok(["--full-copy"])
+  }
+}
+
+## Wait for a file that another process writes.
+export proc appears(target: Path) -> Result[Unit, Error] {
+  for _i in range(200) {
+    if target.exists()? { return Ok() }
+    time.sleep(50ms)?
+  }
+  test.fail(f"{target} did not appear")
   Ok()
 }
 
