@@ -35,6 +35,12 @@ The VM accepts the private half of `infra/boxes.pub` as user `ubuntu`, over publ
 ssh -F none -i ~/.ssh/boxes ubuntu@2600:1900:4040:16d::
 ```
 
+From a network without IPv6, go through a machine that has it. The key stays on the Mac:
+
+```sh
+ssh -F none -i ~/.ssh/boxes -o 'ProxyCommand=ssh -W [%h]:%p threadripper' ubuntu@2600:1900:4040:16d::
+```
+
 The VM accepts a changed key only after `make infra-apply`. If the private key is lost, put a new public key in `infra/boxes.pub` and apply. Google Cloud delivers it through instance metadata without a restart, provided the VM's guest agent is running.
 
 ## Costs

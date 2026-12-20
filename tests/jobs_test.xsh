@@ -16,7 +16,7 @@ proc detach(data: Path, argv: List[Str]) -> Result[Str, Error] {
 proc detach_and_wait(data: Path, argv: List[Str]) -> Result[Str, Error] {
   let number = detach(data, argv)?
   let id = support.names(data / "environments")?[0]
-  appears(data / "environments" / id / "jobs" / number / "log")?
+  support.appears(data / "environments" / id / "jobs" / number / "log")?
   Ok(number)
 }
 
@@ -28,16 +28,6 @@ proc disappears(pid_file: Path) -> Result[Unit, Error] {
     time.sleep(50ms)?
   }
   test.fail(f"process {pid} is still there")
-  Ok()
-}
-
-# Wait for a file that a job writes once it runs.
-proc appears(target: Path) -> Result[Unit, Error] {
-  for _i in range(200) {
-    if target.exists()? { return Ok() }
-    time.sleep(50ms)?
-  }
-  test.fail(f"{target} did not appear")
   Ok()
 }
 
@@ -76,12 +66,25 @@ test following_a_log_ends_with_the_job {
   }
 }
 
+test a_terminated_command_reports_the_signal {
+  tempdir dir {
+    let data = make(dir)?
+    let number = detach(data, ["sh", "-c", "echo ready; sleep 300"])?
+    let script = r""""$0" jobs logs box "$1" -f >"$2" & p=$!; while [ ! -s "$2" ]; do sleep 0.05; done; kill -TERM $p; wait $p"""
+    let entry = fs.cwd()? / "bin/boxes"
+    let out = env ({BOXES_DATA: data}) { run.capture --text sh -c $script $entry $number (dir / "log") }?
+    assert out.status.exit_code()? == 143 and out.stderr == "boxes: terminated\n"
+    assert support.succeed(data, ["jobs", "ls", "box"])?.starts_with("1  running")
+    let _ = support.succeed(data, ["stop", "box"])?
+  }
+}
+
 test kill_ends_the_whole_job_and_says_so {
   tempdir dir {
     let data = make(dir)?
     let number = detach(data, ["sh", "-c", "sleep 300 & echo $! >child; wait"])?
     let child = Path(support.succeed(data, ["exec", "box", "--", "pwd", "-P"])?.trim()) / "child"
-    appears(child)?
+    support.appears(child)?
     time.sleep(50ms)?
     let _ = support.succeed(data, ["jobs", "kill", "box", number])?
     assert support.succeed(data, ["jobs", "ls", "box"])?.starts_with("1  killed 143  ")
@@ -111,7 +114,7 @@ test a_job_that_ignores_term_is_killed_after_the_grace_period {
     let tmux = fs.cwd()? / ".tools/bin/tmux"
     let socket = dir / "s"
     sessions.start(tmux, socket, dir, ["sh", "-c", f"trap '' TERM; touch {dir}/ready; while :; do sleep 0.1; done"])?
-    appears(dir / "ready")?
+    support.appears(dir / "ready")?
     let began = time.now()
     sessions.end_jobs(tmux, [socket], 300)?
     assert time.now() - began >= 300 and !sessions.alive(socket)?
@@ -123,7 +126,7 @@ test a_background_process_that_outlives_its_job_is_killed_too {
     let tmux = fs.cwd()? / ".tools/bin/tmux"
     let stubborn = f"trap '' TERM HUP; echo $$ >{dir}/pid; while :; do sleep 0.1; done"
     sessions.start(tmux, dir / "s", dir, ["sh", "-c", "sh -c \"$1\" & wait", "sh", stubborn])?
-    appears(dir / "pid")?
+    support.appears(dir / "pid")?
     sessions.end_jobs(tmux, [dir / "s"], 300)?
     assert (dir / "status").read_text()? == "143\n"
     disappears(dir / "pid")?
@@ -187,7 +190,7 @@ test rm_refuses_a_running_job_unless_told_to_end_it {
   tempdir dir {
     let data = make(dir)?
     let _ = detach(data, ["sh", "-c", f"echo $$ >{dir}/pid; exec sleep 300"])?
-    appears(dir / "pid")?
+    support.appears(dir / "pid")?
     assert "job 1 is running" in support.boxes(data, ["rm", "box"])?.stderr
     support.killed_after("rm", data, "recorded")?
     let _ = support.succeed(data, ["rm", "box"])?
@@ -225,14 +228,19 @@ test a_database_from_before_jobs_is_upgraded {
     let data = make(dir)?
     with db = sqlite.open(data / "state.sqlite")? {
       for statement in [
-        "DROP TABLE jobs", "DROP TABLE operations",
+        "DROP TABLE jobs", "DROP TABLE snapshots", "DROP TABLE claims", "DROP TABLE operations",
         "CREATE TABLE operations (id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('new', 'rm')), name TEXT NOT NULL, environment_id TEXT NOT NULL, result TEXT CHECK (result IN ('done', 'undone')), started_ms INTEGER NOT NULL, finished_ms INTEGER)",
         "CREATE UNIQUE INDEX one_open_operation ON operations (name) WHERE result IS NULL",
         "INSERT INTO operations VALUES ('a', 'new', 'box', 'b', 'done', 1, 2)",
+        "INSERT INTO operations SELECT 'c', 'rm', name, id, NULL, 1, NULL FROM environments",
         "PRAGMA user_version = 1",
       ] { let _ = db.execute(statement)? }
     }?
-    assert support.succeed(data, ["jobs", "ls", "box"])? == "" and support.succeed(data, ["ls"])? == "box  running  native\n"
+    let before = (data / "state.sqlite").read_bytes()?
+    assert support.succeed(data, ["jobs", "ls", "box"])? == "" and support.succeed(data, ["snapshot", "ls"])? == ""
+    assert support.succeed(data, ["ls"])? == "box  running  native  (rm interrupted)\n"
+    assert (data / "state.sqlite").read_bytes()? == before
+    let _ = support.succeed(data, ["new", "box", "--template", "native"])?
     let number = detach(data, ["true"])?
     assert support.boxes(data, ["jobs", "wait", "box", number])?.code == 0
     let _ = support.succeed(data, ["stop", "box"])?

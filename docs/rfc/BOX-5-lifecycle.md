@@ -96,12 +96,12 @@ SQLite comes from XSH's standard `sqlite` module, which the pinned runtime alrea
 
 A command that changes something does this:
 
-1. In one transaction, check the preconditions and insert an open operation. A unique index allows one open operation per environment. Two commands that race get one winner and one clear refusal.
+1. In one transaction, check the preconditions, insert an open operation and claim every name it makes or changes. A name can be claimed once. Two commands that race get one winner and one clear refusal.
 2. Hold a file lock named after the operation. The kernel releases it if the process dies, so a dead owner is recognized without guessing from process IDs.
 3. Do the work. Each step can be repeated safely.
 4. In one transaction, change the environment and record the operation's result.
 
-The next command that changes the same environment first settles any open operation whose lock is free:
+The next command that changes the same environment or snapshot first settles any open operation whose lock is free. A command that makes something first deletes every unfinished copy, whatever its name, because nobody may ask for that name again.
 
 | Operation | Recovery | Why |
 | --- | --- | --- |
@@ -131,12 +131,14 @@ A fork is an independent environment with a copy of another's files. Both comman
 
 | Backend | How | Refuses when |
 | --- | --- | --- |
-| Native | Copy-on-write clone of every file, then compare the source with its listing from before the copy | A job or session is active, or a file changed during the copy |
+| Native | Copy-on-write clone of every file, then compare the source with its listing from before the copy | A job or session is active, or a file changed during the copy. A command that `exec` runs in the foreground is noticed only if it changes a file meanwhile |
 | Container | The same, on the container's workspace | The same |
 | VM | Disk overlay, taken while the guest is stopped or its filesystem is frozen | The guest cannot freeze its filesystem |
 
 - **Copies are cheap or explicit.** If the filesystem cannot clone, the command fails and suggests `--full-copy`. XFS with reflink and APFS can clone. Threadripper's ext4 root cannot.
-- **`--count 6` is one operation.** All six appear, or none do.
+- **`--count 6` is one operation.** All six appear, or none do. They are named after the source and numbered, skipping names in use.
+- **The source stays usable.** A copy does not claim its source. Before recording the copies, it checks again that the source exists, is idle and has not changed. An interrupted copy therefore never blocks its source.
+- **Not everything is copied.** A copy keeps permissions, modification times and symbolic links. It drops extended attributes and sockets, and turns hard links into separate files. Absolute paths, in files or links, still lead to the original workspace.
 - **A fork gets a new identity:** environment ID, session names and, for a VM, machine ID, SSH host keys and random seed.
 - **A fork copies secrets** that are in the workspace. Templates and Boxes' own records never contain any.
 - **Memory is not copied.** Copying a running machine, with its memory and processes, is a separate problem for the VM research lane.
@@ -145,7 +147,7 @@ A fork is an independent environment with a copy of another's files. Both comman
 
 1. **Native files, on this machine:** `new`, `ls`, `inspect`, `exec`, `rm`, operations and recovery. Done.
 2. **Jobs:** `exec --detach`, `jobs`, `stop`, `start`, `connect`. Done.
-3. **Copies:** `snapshot` and `fork`.
+3. **Copies:** `snapshot` and `fork`. Done.
 4. **Remote:** the same commands over SSH, with client operation IDs, and `forward`.
 5. **Container and VM backends.**
 

@@ -15,8 +15,14 @@ export type Subcommand = {name: Str, operands: List[Operand], trailing: Bool, su
 ## The flags of `doctor`.
 export type DoctorOptions = {json: Bool, local: Bool}
 
-## The arguments of `new`.
-export type NewOptions = {name: Str, template: Str}
+## The arguments of `new`. Exactly one of `template` and `snapshot` is not empty.
+export type NewOptions = {name: Str, template: Str, snapshot: Str, full_copy: Bool}
+
+## The arguments of `fork`. `count` is 0 when `new_name` is given.
+export type ForkOptions = {name: Str, new_name: Str, count: Int, full_copy: Bool}
+
+## The arguments of `snapshot save`.
+export type SaveOptions = {name: Str, snapshot: Str, full_copy: Bool}
 
 ## The arguments of `inspect`.
 export type InspectOptions = {name: Str, json: Bool}
@@ -38,13 +44,15 @@ export enum Request {
   Help, CommandHelp(Str), Version, Misuse(Str),
   New(NewOptions), List(Bool), Inspect(InspectOptions), Exec(ExecOptions), Detach(ExecOptions),
   JobsList(InspectOptions), JobsLogs(LogsOptions), JobsWait(JobOptions), JobsKill(JobOptions),
-  Connect(Str), Stop(Str), Start(Str), Remove(RemoveOptions), Doctor(DoctorOptions),
+  Connect(Str), Stop(Str), Start(Str), Remove(RemoveOptions),
+  Fork(ForkOptions), SnapshotSave(SaveOptions), SnapshotList(Bool), SnapshotRemove(Str), Doctor(DoctorOptions),
 }
 
 type Words = {operands: List[Str], flags: Map[Str], trailing: List[Str]}
 
 const EXISTING = Operand(name: "NAME", help: "an environment that boxes ls lists")
 const JOB = Operand(name: "JOB", help: "a job's number, from boxes jobs ls")
+const FULL_COPY = Flag(name: "--full-copy", value: "", required: false, help: "copy the data of files that this filesystem cannot clone")
 const DATA = Variable(name: "BOXES_DATA", help: "data directory, which must already hold a .boxes-data file (default: ~/.local/share/boxes, made on first use)")
 
 ## Every command, in help order.
@@ -52,7 +60,11 @@ export const COMMANDS: List[Subcommand] = [
   Subcommand(
     name: "new", operands: [Operand(name: "NAME", help: "1 to 40 lowercase letters, digits and hyphens, starting with a letter or digit")], trailing: false,
     summary: "Make an environment. Fails if this machine cannot provide the isolation its template requires.",
-    flags: [Flag(name: "--template", value: "TEMPLATE", required: true, help: "a file in templates/, without .toml; native runs commands as you, with no isolation")],
+    flags: [
+      Flag(name: "--template", value: "TEMPLATE", required: false, help: "a file in templates/, without .toml; native runs commands as you, with no isolation"),
+      Flag(name: "--snapshot", value: "SNAPSHOT", required: false, help: "instead of a template, take files, template and isolation from a snapshot"),
+      FULL_COPY,
+    ],
     environment: [DATA],
     example: "boxes new xsh --template native",
   ),
@@ -134,6 +146,38 @@ export const COMMANDS: List[Subcommand] = [
     example: "boxes rm xsh",
   ),
   Subcommand(
+    name: "fork", operands: [EXISTING], trailing: false,
+    summary: "Copy an environment's files to new environments, all or none, and print their names. Secrets in its workspace are copied too, and absolute paths in files and links still lead to the original. Refuses while a job or its session runs, or if a file changes during the copy.",
+    flags: [
+      Flag(name: "--name", value: "NEW_NAME", required: false, help: "make one copy with this name"),
+      Flag(name: "--count", value: "N", required: false, help: "make N copies, named NAME-1, NAME-2 and so on, skipping names in use"),
+      FULL_COPY,
+    ],
+    environment: [DATA],
+    example: "boxes fork xsh --count 6",
+  ),
+  Subcommand(
+    name: "snapshot save", operands: [EXISTING], trailing: false,
+    summary: "Save a copy of an environment's files that stays when the environment is removed. Copies and refuses as fork does.",
+    flags: [Flag(name: "--name", value: "SNAPSHOT", required: true, help: "the snapshot's name, which must be new"), FULL_COPY],
+    environment: [DATA],
+    example: "boxes snapshot save xsh --name before-rewrite",
+  ),
+  Subcommand(
+    name: "snapshot ls", operands: [], trailing: false,
+    summary: "List snapshots: name, source environment and time. Changes nothing.",
+    flags: [Flag(name: "--json", value: "", required: false, help: "print one JSON object: {schema, snapshots: [{name, id, environment, isolation, template, created, operation}]}")],
+    environment: [DATA],
+    example: "boxes snapshot ls",
+  ),
+  Subcommand(
+    name: "snapshot rm", operands: [Operand(name: "SNAPSHOT", help: "a snapshot that boxes snapshot ls lists")], trailing: false,
+    summary: "Delete a snapshot, including work that exists nowhere else. Environments made from it are not affected.",
+    flags: [],
+    environment: [DATA],
+    example: "boxes snapshot rm before-rewrite",
+  ),
+  Subcommand(
     name: "doctor", operands: [], trailing: false,
     summary: "Check the local toolchain and the control host. Changes nothing; exits 1 when a check fails.",
     flags: [
@@ -188,7 +232,7 @@ export pure reference() -> Str {
     "Commands:",
   ]
   for command in COMMANDS { lines += command_lines(command) }
-  lines += ["", "Exit status: 0 success, 1 failure, 2 usage error. exec returns the command's own status.", "", FOOTER]
+  lines += ["", "Exit status: 0 success, 1 failure, 2 usage error, 130 after Ctrl-C. exec returns the command's own status.", "Ctrl-C undoes what new, fork and snapshot save were making. Repeat an interrupted rm, stop or snapshot rm to finish it.", "", FOOTER]
   lines.join("\n")
 }
 
@@ -239,6 +283,7 @@ pure sort_words(command: Subcommand, words: List[Str]) -> Result[Words, Str] {
       flags[name] = words[i]
       i += 1
     }
+    if declared[0].value != "" and flags[name] == "" { return Err(f"{name} needs {declared[0].value}") }
   }
   if operands.len() < command.operands.len() { return Err(f"missing {command.operands[operands.len()].name}") }
   for flag in command.flags {
@@ -262,10 +307,35 @@ pure job_request(command: Subcommand, words: Words) -> Request {
   }
 }
 
+pure new_request(command: Subcommand, words: Words) -> Request {
+  let template = words.flags.get("--template") ?? ""
+  let snapshot = words.flags.get("--snapshot") ?? ""
+  let full_copy = "--full-copy" in words.flags
+  if [value for value in [template, snapshot] if value != ""].len() != 1 { return misuse(command, "needs either --template TEMPLATE or --snapshot SNAPSHOT") }
+  if full_copy and snapshot == "" { return misuse(command, "--full-copy needs --snapshot SNAPSHOT") }
+  New(NewOptions(name: words.operands[0], template:, snapshot:, full_copy:))
+}
+
+pure fork_request(command: Subcommand, words: Words) -> Request {
+  let new_name = words.flags.get("--name") ?? ""
+  let counted = words.flags.get("--count") ?? ""
+  if [value for value in [new_name, counted] if value != ""].len() != 1 { return misuse(command, "needs either --name NEW_NAME or --count N") }
+  let full_copy = "--full-copy" in words.flags
+  if counted == "" { return Fork(ForkOptions(name: words.operands[0], new_name:, count: 0, full_copy:)) }
+  match counted.parse_int() {
+    Ok(count) if count > 0 => Fork(ForkOptions(name: words.operands[0], new_name:, count:, full_copy:))
+    else => misuse(command, f"--count must be a positive number, not {counted}")
+  }
+}
+
 pure request(command: Subcommand, words: Words) -> Request {
   let json = "--json" in words.flags
   match command.name {
-    "new" => New(NewOptions(name: words.operands[0], template: words.flags.get("--template") ?? ""))
+    "new" => new_request(command, words)
+    "fork" => fork_request(command, words)
+    "snapshot save" => SnapshotSave(SaveOptions(name: words.operands[0], snapshot: words.flags.get("--name") ?? "", full_copy: "--full-copy" in words.flags))
+    "snapshot ls" => SnapshotList(json)
+    "snapshot rm" => SnapshotRemove(words.operands[0])
     "ls" => List(json)
     "inspect" => Inspect(InspectOptions(name: words.operands[0], json:))
     "exec" => {

@@ -16,6 +16,7 @@ const CHUNK = 65536
 const EPIPE = 32
 
 type Listing = {schema: Int, environments: List[engine.Environment]}
+type SnapshotListing = {schema: Int, snapshots: List[engine.Snapshot]}
 type JobListing = {schema: Int, jobs: List[engine.Job]}
 
 proc tools_root() [fs, process, error] -> Result[Path, Error] {
@@ -55,6 +56,10 @@ proc run_doctor(selected: options.DoctorOptions) [env, fs, io, process, error] -
 }
 
 proc run_new(selected: options.NewOptions) -> Result[Int, Error] {
+  if selected.snapshot != "" {
+    engine.restore(data_directory()?, selected.name, selected.snapshot, selected.full_copy, programs()?, proceed)?
+    return Ok(0)
+  }
   let chosen = templates.load(tools_root()? / "templates", selected.template)?
   engine.create(data_directory()?, selected.name, chosen, programs()?, proceed)?
   Ok(0)
@@ -206,6 +211,35 @@ proc run_remove(selected: options.RemoveOptions) -> Result[Int, Error] {
   Ok(0)
 }
 
+proc run_fork(selected: options.ForkOptions) -> Result[Int, Error] {
+  let wanted = if selected.count == 0 { engine.Named(selected.new_name) } else { engine.Numbered(selected.count) }
+  for name in engine.fork(data_directory()?, selected.name, wanted, selected.full_copy, programs()?, proceed)? { print (name) }
+  Ok(0)
+}
+
+proc run_snapshot_save(selected: options.SaveOptions) -> Result[Int, Error] {
+  engine.save(data_directory()?, selected.name, selected.snapshot, selected.full_copy, programs()?, proceed)?
+  Ok(0)
+}
+
+proc run_snapshot_list(as_json: Bool) -> Result[Int, Error] {
+  let found = engine.snapshots(data_directory()?)?
+  if as_json {
+    print (json.encode(SnapshotListing(schema: SCHEMA, snapshots: found))?)
+    return Ok(0)
+  }
+  for item in found {
+    let unfinished = if item.operation == "" { "" } else { f"  ({item.operation})" }
+    print f"{item.name}  {item.environment}  {item.created}{unfinished}"
+  }
+  Ok(0)
+}
+
+proc run_snapshot_remove(name: Str) -> Result[Int, Error] {
+  engine.forget(data_directory()?, name, programs()?, proceed)?
+  Ok(0)
+}
+
 proc finish(outcome: Result[Int, Error], failure_status: Int) -> Result[Int, Error] {
   match outcome {
     Ok(status) => Ok(status)
@@ -214,6 +248,16 @@ proc finish(outcome: Result[Int, Error], failure_status: Int) -> Result[Int, Err
       Ok(failure_status)
     }
   }
+}
+
+on SIGINT [io] {
+  eprint "boxes: interrupted"
+  exit 130
+}
+
+on SIGTERM [io] {
+  eprint "boxes: terminated"
+  exit 143
 }
 
 match options.parse_request(args) {
@@ -246,5 +290,9 @@ match options.parse_request(args) {
   options.Stop(name) => { exit finish(run_stop(name), 1)? }
   options.Start(name) => { exit finish(run_start(name), 1)? }
   options.Remove(selected) => { exit finish(run_remove(selected), 1)? }
+  options.Fork(selected) => { exit finish(run_fork(selected), 1)? }
+  options.SnapshotSave(selected) => { exit finish(run_snapshot_save(selected), 1)? }
+  options.SnapshotList(as_json) => { exit finish(run_snapshot_list(as_json), 1)? }
+  options.SnapshotRemove(name) => { exit finish(run_snapshot_remove(name), 1)? }
   options.Doctor(selected) => { exit finish(run_doctor(selected), 1)? }
 }

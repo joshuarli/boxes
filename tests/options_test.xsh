@@ -43,7 +43,7 @@ test help_wins_over_other_arguments {
 
 test values_and_the_end_of_options_follow_the_usual_forms {
   match options.parse_request(["new", "--template=native", "--", "box"]) {
-    options.New(selected) => { assert selected == options.NewOptions(name: "box", template: "native") }
+    options.New(selected) => { assert selected == options.NewOptions(name: "box", template: "native", snapshot: "", full_copy: false) }
     else => { test.fail("new was not accepted") }
   }
   assert refusal(["rm", "box", "--discard=yes"]) == "rm: --discard takes no value"
@@ -54,8 +54,16 @@ test unknown_and_repeated_arguments_are_refused {
   assert refusal(["frobnicate"]) == "unknown command or option frobnicate"
   assert refusal(["doctor", "--bogus"]) == "doctor: unexpected argument --bogus"
   assert refusal(["doctor", "--json", "--json"]) == "doctor: --json is given twice"
-  assert refusal(["new", "box"]) == "new: missing --template TEMPLATE"
+  assert refusal(["new", "box"]) == "new: needs either --template TEMPLATE or --snapshot SNAPSHOT"
   assert refusal(["new", "box", "--template"]) == "new: --template needs TEMPLATE"
+  assert refusal(["new", "box", "--template", "native", "--snapshot", "s"]) == "new: needs either --template TEMPLATE or --snapshot SNAPSHOT"
+  assert refusal(["new", "box", "--template", "native", "--full-copy"]) == "new: --full-copy needs --snapshot SNAPSHOT"
+  assert refusal(["fork", "box"]) == "fork: needs either --name NEW_NAME or --count N"
+  assert refusal(["fork", "box", "--name", "a", "--count", "2"]) == "fork: needs either --name NEW_NAME or --count N"
+  assert refusal(["fork", "box", "--count", "0"]) == "fork: --count must be a positive number, not 0"
+  assert refusal(["snapshot", "save", "box"]) == "snapshot save: missing --name SNAPSHOT"
+  assert refusal(["new", "box", "--template", "native", "--snapshot", ""]) == "new: --snapshot needs SNAPSHOT"
+  assert refusal(["fork", "box", "--name="]) == "fork: --name needs NEW_NAME"
   assert refusal(["rm"]) == "rm: missing NAME"
   assert refusal(["inspect", "a", "b"]) == "inspect: unexpected argument b"
   assert refusal(["exec", "box", "true"]) == "exec: unexpected argument true"

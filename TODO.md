@@ -1,14 +1,14 @@
 Prefix: BOX
-Next: 16
+Next: 17
 
 # TODO
 
-### BOX-15 · P1 · Copy environments
+### BOX-16 · P1 · Use environments on another machine
 
 - **Area:** CLI / lifecycle
-- **Where:** lib/engine.xsh; lib/options.xsh; docs/rfc/BOX-5-lifecycle.md
-- **Problem:** Trying several approaches from one starting point means making each environment by hand.
-- **Recommendation:** Deliver step 3 of the RFC on the native backend: snapshot save, ls and rm, new --snapshot, and fork with --count. Refuse while a job or session runs or when a file changes during the copy. Test that an interrupted fork of six leaves none.
+- **Where:** bin/boxes.xsh; lib/options.xsh; docs/rfc/BOX-5-lifecycle.md
+- **Problem:** Every command works only on the machine it runs on. Reaching a worker's environments means logging in and running boxes there by hand.
+- **Recommendation:** Deliver step 4 of the RFC against Threadripper, which needs no change to the control host: the same commands over the pinned SSH, client operation IDs so that a retry after a lost connection does not act twice, and forward. Test by dropping the connection at each step.
 - **Fix with:** none
 - **Effort:** L
 
