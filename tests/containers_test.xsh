@@ -269,7 +269,7 @@ test a_command_with_limits_runs_in_a_container_of_its_own_beside_the_environment
     let id = support.names(at.data / "environments")?[0]
     let started = [line for line in (at.engine / "calls").read_text()?.lines() if line.starts_with("run --rm ")][0]
     assert started.starts_with(f"run --rm --interactive --name boxes-{id}-")
-    assert f"--network container:boxes-{id} --user 0:0 --cap-drop ALL --cap-add SETUID --cap-add SETGID --security-opt no-new-privileges --volumes-from boxes-{id} " in started
+    assert f"--network container:boxes-{id} --user 0:0 --cap-drop ALL --cap-add SETUID --cap-add SETGID --cap-add KILL --security-opt no-new-privileges --volumes-from boxes-{id} " in started
     let environment = [line for line in (at.engine / "calls").read_text()?.lines() if line.starts_with("run --detach --init")][0]
     assert " --volume /tmp " in environment
     assert containers_up(at)? == 1
@@ -289,6 +289,37 @@ test limits_in_a_container_end_the_command_and_cut_its_output {
     let exact = boxes(at, ["exec", "--max-output", "1000", "box", "--", "sh", "-c", "head -c 1000 /dev/zero | tr '\\0' a"])?
     assert exact.code == 0 and exact.stdout.byte_len() == 1000 and exact.stderr == ""
     assert containers_up(at)? == 1
+  }
+}
+
+# Here a session of its own takes a process out of the container: it holds the output open where nothing ends it.
+test a_command_with_limits_ends_although_a_process_outside_holds_its_output {
+  tempdir dir {
+    let at = make(dir)?
+    let workspace = Path(succeed(at, ["exec", "box", "--", "pwd", "-P"])?.trim())
+    let helper = dir / "apart.xsh"
+    helper.write(r"""let child = spawn process.command_argv("/bin/sleep", ["/bin/sleep", "300"], new_session: true)?
+Path(args[0]).write(f"{child.pid}")?
+let _ = process.wait_timeout([child], 600s)?
+""")?
+    let xsh = (fs.cwd()? / ".tools/bin/xsh").resolve()?
+    defer { if let Ok(pid) = (workspace / "apart").read_text() { let _ = process.kill(pid.parse_int() ?? 0, "KILL") } }
+    let began = time.monotonic()?
+    let out = boxes(at, ["exec", "--timeout", "60", "box", "--", "sh", "-c", "\"$0\" \"$1\" \"$PWD/apart\" & sleep 1; echo done", xsh.display(), helper.display()])?
+    assert out.code == 0 and out.stdout == "done\n"
+    assert time.monotonic()? - began < 20000000000
+    assert (workspace / "apart").read_text()? != ""
+  }
+}
+
+test a_command_with_limits_that_starts_while_stop_removes_the_container_ends_too {
+  tempdir dir {
+    let at = make(dir)?
+    let _ = succeed(at, ["exec", "box", "--", "true"])?
+    (at.engine / "racing").write("")?
+    let _ = succeed(at, ["stop", "box"])?
+    assert containers_up(at)? == 0
+    support.disappears(at.engine / "late")?
   }
 }
 

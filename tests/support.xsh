@@ -46,9 +46,11 @@ proc copy_of_boxes(dir: Path) -> Result[Path, Error] {
 
 ## A copy of boxes with a pretended container engine, which runs everything on this machine, in the directory that the
 ## container would mount. It keeps its records in `dir/engine`: `calls`, `image` once that was downloaded, and `up/NAME`
-## for each container. While `down` exists it answers nothing. A command with limits runs under the same shell as in a
-## container, with the programs of `dir/engine/bin` first. There setpriv gives the command a process group of its own and
-## ends those groups rather than every process of the owner, because nothing here has process IDs of its own.
+## for each container. While `down` exists it answers nothing. If `racing` exists, the next container removed has a command with
+## limits start beside it, which records its process in `late`. A command with limits runs under the same shell as in a
+## container, with the programs of `dir/engine/bin` first, and everything left in the container's process group ends with
+## that shell. Nothing here has process IDs of its own, so setpriv gives the command a process group of its own and lists
+## it in the container's `proc` instead of /proc, and the shell ends that group rather than one process.
 export proc with_engine(dir: Path) -> Result[Path, Error] {
   let copied = copy_of_boxes(dir)?
   (dir / "engine/up").mkdir(parents: true)?
@@ -56,14 +58,11 @@ export proc with_engine(dir: Path) -> Result[Path, Error] {
   let setpriv = dir / "engine/bin/setpriv"
   setpriv.write(r"""#!/bin/sh
 while [ $# -gt 0 ]; do case $1 in --) shift; break ;; -*) shift ;; *) break ;; esac; done
-case "$1 $2 $3" in
-  "/bin/sh -c "*"kill -KILL -1"*)
-    for pid in $(cat "$BOXES_FAKE_UP/pids" 2>/dev/null); do kill -KILL "-$pid" 2>/dev/null; done
-    exit 0 ;;
-esac
 if command -v setsid >/dev/null; then set -- setsid "$@"; else set -m; fi
 exec 3<&0
 "$@" <&3 3<&- &
+mkdir -p "$BOXES_FAKE_UP/proc/$!"
+printf 'Uid:\t%s\t%s\n' "$(id -u)" "$(id -u)" >"$BOXES_FAKE_UP/proc/$!/status"
 echo $! >>"$BOXES_FAKE_UP/pids"
 wait $! 2>/dev/null
 """)?
@@ -82,7 +81,7 @@ inside() {
     case $word in
       /workspace) word=$PWD ;;
       /opt/boxes-git/bin/git) word=${0%/*}/git ;;
-      *) word=$(printf '%s.' "$word" | sed -e "s|/tmp/.boxes-job-|$up/job-|g" -e "s|/tmp/boxes\.|$up/limit.|g" -e "s|PATH=/usr/sbin:|PATH=$state/bin:/usr/sbin:|g") word=${word%.} ;;
+      *) word=$(printf '%s.' "$word" | sed -e "s|/tmp/.boxes-job-|$up/job-|g" -e "s|/tmp/boxes\.|$up/limit.|g" -e "s|PATH=/usr/sbin:|PATH=$state/bin:/usr/sbin:|g" -e "s|/proc/|$up/proc/|g" -e 's|"${entry##\*/}"|"-${entry##*/}"|g') word=${word%.} ;;
     esac
     set -- "$@" "$word"
   done
@@ -108,6 +107,13 @@ case $verb in
       case $name in --*) continue ;; esac
       for pid in $(cat "$state/up/$name/pids" 2>/dev/null); do kill -KILL "-$pid" 2>/dev/null; done
       rm -rf "$state/up/$name"
+      if [ -e "$state/racing" ]; then
+        rm "$state/racing"
+        mkdir "$state/up/$name-late"
+        if command -v setsid >/dev/null; then setsid sleep 300 </dev/null >/dev/null 2>&1 & else set -m; sleep 300 </dev/null >/dev/null 2>&1 & fi
+        echo $! >"$state/up/$name-late/pids"
+        echo $! >"$state/late"
+      fi
     done ;;
   run)
     name=check-$$ workspace= detach= entry=
@@ -131,8 +137,17 @@ case $verb in
     up=$state/up/$name
     shift
     cd "$workspace" || exit 1
-    (inside "$entry" "$@")
-    status=$?
+    exec 3<&0
+    if command -v setsid >/dev/null; then set -- setsid "$entry" "$@"; else set -m; set -- "$entry" "$@"; fi
+    (inside "$@") <&3 3<&- &
+    leader=$!
+    echo "$leader" >>"$up/pids"
+    trap 'kill -HUP "$leader"' HUP
+    trap 'kill -INT "$leader"' INT
+    trap 'kill -TERM "$leader"' TERM
+    status=0
+    while kill -0 "$leader" 2>/dev/null; do wait "$leader" 2>/dev/null; status=$?; done
+    kill -KILL "-$leader" 2>/dev/null
     rm -rf "$up"
     exit "$status" ;;
   exec)

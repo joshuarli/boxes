@@ -44,10 +44,12 @@ status=$?
 exit "$status"
 """
 # A command with limits leads a container of its own as the owner, under this shell, which runs as root with only the
-# capabilities to become the owner. The owner can therefore neither signal it nor reach its descriptors through /proc, so
-# the engine gets no more output than this lets through. When this shell exits, the kernel ends everything else in the
-# container's processes. BusyBox's head reads ahead of what it copies, so tee counts the bytes instead. dash refuses
-# kill -s KILL -1, and BusyBox kill -- -1.
+# capabilities to become the owner and to end the owner's processes. The owner can therefore neither signal it nor reach its
+# descriptors through /proc, and no process of the owner ever holds one of them, so the engine gets no more output than
+# this lets through. A process outside can hold a pipe open, so the rest of the output gets a deadline. When this shell
+# exits, the kernel ends everything else in the container. BusyBox's head reads ahead of what it copies, so tee counts the
+# bytes instead. A process may be gone between listing /proc and reading its status, and a failed redirection would end
+# this shell, so cat reads it.
 const LIMITED = r"""seconds=$1 bytes=$2 uid=$3 gid=$4 account=$5 timed_out=$6 too_much=$7
 shift 7
 theirs=$PATH
@@ -74,6 +76,15 @@ pass() {
   "$head" -c "$((bytes + 1))" <"$place/$1" | "$tee" "$place/$1.seen" | { "$head" -c "$bytes"; "$cat" >/dev/null; }
   wait
 }
+sweep() {
+  swept=
+  for entry in /proc/[0-9]*; do
+    case $("$cat" "$entry/status" 2>/dev/null) in
+      *Uid:[[:space:]]"$uid"[[:space:]]*) ! kill -KILL "${entry##*/}" 2>/dev/null || swept=1 ;;
+    esac
+  done
+  [ -n "$swept" ]
+}
 ended=
 trap 'ended=$timed_out' USR1
 trap 'ended=$too_much' USR2
@@ -98,10 +109,15 @@ while [ -z "$status" ] && [ -z "$ended" ]; do
   [ -n "$ended" ] || status=$code
 done
 [ -z "$timer" ] || kill "$timer" 2>/dev/null
-(as_owner /bin/sh -c 'n=0; while kill -KILL -1 2>/dev/null && [ "$n" -lt 10000 ]; do n=$((n + 1)); done')
+n=0
+while sweep && [ "$n" -lt 100 ]; do n=$((n + 1)); done
+late=
+trap 'late=1' ALRM
+{ "$sleep" 10; kill -ALRM "$$"; } <&- 3<&- >/dev/null 2>&1 &
 for job in "$out" "$errors"; do
-  while kill -0 "$job" 2>/dev/null; do wait "$job"; done
+  while [ -z "$late" ] && kill -0 "$job" 2>/dev/null; do wait "$job"; done
 done
+trap '' USR2
 "$rm" -rf "$place"
 case $ended in
   "$timed_out") echo "boxes: ended by --timeout $seconds" >&2 ;;
@@ -206,6 +222,9 @@ export proc remove(client: Path, id: Str) -> Result[Unit, Error] {
   let limited = beside(client, id, true)?
   if !limited.is_empty() { let _ = answer(client, ["rm", "--force"] + limited)? }
   let _ = answer(client, ["rm", "--force", "--volumes", container(id)])?
+  # A command with limits that was starting meanwhile could not join the container, but may still have been made.
+  let late = beside(client, id, true)?
+  if !late.is_empty() { let _ = answer(client, ["rm", "--force"] + late)? }
   Ok()
 }
 
@@ -244,7 +263,7 @@ export proc limited(client: Path, id: Str, name: Str, image: Str, workspace: Pat
   let suffix = hash.sha256(random.bytes(16)?).hex()[0..16]
   let words = [
     client.display(), "client", "--host", ENGINE, "run", "--rm", "--interactive", "--name", f"{container(id)}-{suffix}",
-    "--network", f"container:{container(id)}", "--user", "0:0", "--cap-drop", "ALL", "--cap-add", "SETUID", "--cap-add", "SETGID",
+    "--network", f"container:{container(id)}", "--user", "0:0", "--cap-drop", "ALL", "--cap-add", "SETUID", "--cap-add", "SETGID", "--cap-add", "KILL",
     "--security-opt", "no-new-privileges", "--volumes-from", container(id), "--workdir", WORKSPACE, "--env", f"HOME={HOME}",
     "--env", f"BOXES_ENVIRONMENT={name}", "--entrypoint", "/bin/sh", image, "-c", LIMITED, "boxes", f"{bounds.seconds ?? 0}", f"{bounds.bytes ?? 0}", user[0], user[1], ACCOUNT,
     f"{limits.TIMED_OUT}", f"{limits.TOO_MUCH}",
