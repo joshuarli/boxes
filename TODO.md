@@ -71,12 +71,12 @@ Next: 25
 - **Fix with:** none
 - **Effort:** M
 
-### BOX-23 · P3 · Wait longer than a slow disk for the record's lock
+### BOX-23 · P3 · Flush copies with symbolic links without a system-wide sync
 
 - **Area:** Core product / reliability
-- **Where:** lib/engine.xsh (prepare, open_to_read, open_existing, make)
-- **Problem:** On Threadripper with its disk 99% busy, commands run at the same time sometimes fail with `sqlite.begin: database is locked`: each waits at most SQLite's default of 5 s, and one commit there can take seconds. The same load also fails some assertions in simultaneous_repetitions_act_once and a_session_survives_a_lost_connection, for reasons nobody has established.
-- **Recommendation:** Record which transactions hold the lock and for how long on a busy disk. First drop those that change nothing: prepare and open_existing take the write lock on every command, only to find that no migration is needed. Then set the wait from what was measured. Find out why the two tests fail.
-- **Fix with:** root-cause
+- **Where:** lib/engine.xsh (flush_copies); lib/copies.xsh (can_fsync)
+- **Problem:** A fork or snapshot of more than 64 entries, or with any symbolic link or FIFO, still ends in sync(), which waits for what every other program has yet to write. While a virtual machine wrote 5 GB on Threadripper, a_fork_has_the_same_files_and_its_own_identity ran into the 120 s limit of a test.
+- **Recommendation:** Find out whether an fsync of its directory also saves a new symbolic link on ext4, XFS, btrfs and APFS, from their documentation or a test that cuts the power of a virtual machine. If so, let can_fsync accept links. For large copies, compare syncfs with sync() on a busy disk.
+- **Fix with:** none
 - **Effort:** S
 
