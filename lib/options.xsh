@@ -12,8 +12,8 @@ export type Variable = {name: Str, help: Str}
 ## One command. `trailing` accepts another program's command line after `--`.
 export type Subcommand = {name: Str, operands: List[Operand], trailing: Bool, summary: Str, flags: List[Flag], environment: List[Variable], example: Str}
 
-## The flags of `doctor`.
-export type DoctorOptions = {json: Bool, local: Bool}
+## The arguments of `forward`.
+export type ForwardOptions = {name: Str, local_port: Int, remote_port: Int}
 
 ## The arguments of `new`. Exactly one of `template` and `snapshot` is not empty.
 export type NewOptions = {name: Str, template: Str, snapshot: Str, full_copy: Bool}
@@ -45,8 +45,16 @@ export enum Request {
   New(NewOptions), List(Bool), Inspect(InspectOptions), Exec(ExecOptions), Detach(ExecOptions),
   JobsList(InspectOptions), JobsLogs(LogsOptions), JobsWait(JobOptions), JobsKill(JobOptions),
   Connect(Str), Stop(Str), Start(Str), Remove(RemoveOptions),
-  Fork(ForkOptions), SnapshotSave(SaveOptions), SnapshotList(Bool), SnapshotRemove(Str), Doctor(DoctorOptions),
+  Fork(ForkOptions), SnapshotSave(SaveOptions), SnapshotList(Bool), SnapshotRemove(Str), Doctor(Bool),
+  Forward(ForwardOptions),
 }
+
+## What a command line asks for, and where. An empty `host` is this machine. `operation` is empty unless given.
+export type Invocation = {host: Str, operation: Str, words: List[Str], request: Request}
+
+## How a command reaches another machine: it stays on this one, gets this terminal's input and output, can be
+## repeated freely, or can be repeated only with the operation ID it was first sent with.
+export enum Transport { Stays, Attached, Repeatable, Recorded }
 
 type Words = {operands: List[Str], flags: Map[Str], trailing: List[Str]}
 
@@ -178,13 +186,17 @@ export const COMMANDS: List[Subcommand] = [
     example: "boxes snapshot rm before-rewrite",
   ),
   Subcommand(
+    name: "forward", operands: [EXISTING, Operand(name: "PORTS", help: "LOCAL_PORT:REMOTE_PORT")], trailing: false,
+    summary: "Make a port of the machine that --host names reachable on this one, at 127.0.0.1 only, until interrupted. A native environment shares its host's ports.",
+    flags: [],
+    environment: [],
+    example: "boxes --host threadripper forward xsh 8080:3000",
+  ),
+  Subcommand(
     name: "doctor", operands: [], trailing: false,
-    summary: "Check the local toolchain and the control host. Changes nothing; exits 1 when a check fails.",
-    flags: [
-      Flag(name: "--json", value: "", required: false, help: "print one JSON object: {schema, ok, checks: [{name, ok, detail, hint}]}"),
-      Flag(name: "--local", value: "", required: false, help: "check this machine only, without using the network"),
-    ],
-    environment: [Variable(name: "BOXES_HOST", help: "ssh destination of the control host (default: boxes)")],
+    summary: "Check the local toolchain, and the connection to a host if one is chosen. Changes nothing; exits 1 when a check fails.",
+    flags: [Flag(name: "--json", value: "", required: false, help: "print one JSON object: {schema, ok, checks: [{name, ok, detail, hint}]}")],
+    environment: [],
     example: "boxes doctor --json",
   ),
 ]
@@ -221,18 +233,24 @@ pure command_lines(command: Subcommand) -> List[Str] {
 ## The complete help text.
 export pure reference() -> Str {
   var lines = [
-    "usage: boxes COMMAND [OPTIONS]",
+    "usage: boxes [--host HOST] [--operation ID] COMMAND [OPTIONS]",
     "",
     "Personal remote development environments.",
     "",
     "Options:",
     "  -h, --help     print this reference, or one command's help after its name",
     "  --version      print the version",
+    "  --host HOST    use the environments on HOST, an ssh destination with boxes in ~/repos/boxes",
+    "                 (default: $BOXES_HOST, or this machine). Your ssh_config is not read.",
+    "  --operation ID for a command that changes something: 16 hexadecimal digits that you choose. Repeating",
+    "                 the same command with the same ID returns its first result instead of acting twice.",
     "",
     "Commands:",
   ]
   for command in COMMANDS { lines += command_lines(command) }
-  lines += ["", "Exit status: 0 success, 1 failure, 2 usage error, 130 after Ctrl-C. exec returns the command's own status.", "Ctrl-C undoes what new, fork and snapshot save were making. Repeat an interrupted rm, stop or snapshot rm to finish it.", "", FOOTER]
+  lines += ["", "Exit status: 0 success, 1 failure, 2 usage error, 130 after Ctrl-C. exec returns the command's own status.", "Ctrl-C undoes what new, fork and snapshot save were making. Repeat an interrupted rm, stop or snapshot rm to finish it.",
+    "With --host, a command whose connection is lost is repeated safely, except exec, connect and jobs logs. Ctrl-C then ends only the waiting:",
+    "the host may still finish. exec without a terminal goes on running there too. Status 255 can mean a lost connection.", "", FOOTER]
   lines.join("\n")
 }
 
@@ -242,7 +260,7 @@ export pure command_help(name: Str) -> Str {
   for command in COMMANDS {
     if command.name == name or command.name.starts_with(f"{name} ") { lines += command_lines(command) }
   }
-  lines += ["      " + padded("-h, --help", 20) + " print this help", "", "See 'boxes -h' for every command."]
+  lines += ["      " + padded("-h, --help", 20) + " print this help", "", "See 'boxes -h' for every command, and for --host and --operation, which go before the command."]
   lines.join("\n")
 }
 
@@ -328,6 +346,25 @@ pure fork_request(command: Subcommand, words: Words) -> Request {
   }
 }
 
+pure port(text: Str) -> Int? {
+  match text.parse_int() {
+    Ok(number) if number > 0 and number < 65536 => number
+    else => null
+  }
+}
+
+pure forward_request(command: Subcommand, words: Words) -> Request {
+  let ports = [port(text) for text in words.operands[1].split(":")]
+  if ports.len() == 2 {
+    let local_port = ports[0]
+    let remote_port = ports[1]
+    if local_port != null and remote_port != null {
+      return Forward(ForwardOptions(name: words.operands[0], local_port:, remote_port:))
+    }
+  }
+  misuse(command, f"PORTS must be two port numbers such as 8080:3000, not {words.operands[1]}")
+}
+
 pure request(command: Subcommand, words: Words) -> Request {
   let json = "--json" in words.flags
   match command.name {
@@ -348,7 +385,8 @@ pure request(command: Subcommand, words: Words) -> Request {
     "stop" => Stop(words.operands[0])
     "start" => Start(words.operands[0])
     "rm" => Remove(RemoveOptions(name: words.operands[0], discard: "--discard" in words.flags))
-    "doctor" => Doctor(DoctorOptions(json:, local: "--local" in words.flags))
+    "doctor" => Doctor(json)
+    "forward" => forward_request(command, words)
     else => misuse(command, "is declared but not implemented")
   }
 }
@@ -374,4 +412,56 @@ export pure parse_request(words: List[Str]) -> Request {
   if group.is_empty() { return Misuse(f"unknown command or option {words[0]}") }
   if words.len() > 1 and words[1] in ["-h", "--help"] { return CommandHelp(words[0]) }
   Misuse(f"{words[0]} must be one of: {group.join(", ")}")
+}
+
+## How a request reaches another machine.
+export pure transport(request: Request) -> Transport {
+  match request {
+    Help | CommandHelp(_) | Version | Misuse(_) | Doctor(_) | Forward(_) => Stays
+    Exec(_) | Connect(_) | JobsLogs(_) => Attached
+    List(_) | Inspect(_) | SnapshotList(_) | JobsList(_) | JobsWait(_) | JobsKill(_) | Start(_) => Repeatable
+    New(_) | Fork(_) | SnapshotSave(_) | SnapshotRemove(_) | Remove(_) | Stop(_) | Detach(_) => Recorded
+  }
+}
+
+pure only_explains(request: Request) -> Bool {
+  match request {
+    Help | CommandHelp(_) | Version | Misuse(_) => true
+    else => false
+  }
+}
+
+## Interpret a whole command line. `default_host` applies when it names none.
+export pure parse_invocation(args: List[Str], default_host: Str) -> Invocation {
+  var host = default_host
+  var operation = ""
+  var i = 0
+  var problem = ""
+  while i < args.len() and problem == "" {
+    let flag = args[i].split("=")[0]
+    if flag not in ["--host", "--operation"] { break }
+    var value = ""
+    if flag == args[i] {
+      i += 1
+      if i < args.len() { value = args[i] }
+    } else {
+      value = args[i].byte_slice(flag.byte_len() + 1)
+    }
+    i += 1
+    if value == "" { problem = f"{flag} needs {if flag == "--host" { "HOST" } else { "ID" }}" }
+    if flag == "--host" { host = value } else { operation = value }
+  }
+  let words = if i < args.len() { args[i..] } else { [] }
+  var request = parse_request(words)
+  if problem == "" and host.starts_with("-") { problem = "HOST must not start with a hyphen" }
+  if problem == "" and operation != "" {
+    if !regex.compile("^[0-9a-f]{16}$")?.matches(operation) {
+      problem = "--operation needs 16 lowercase hexadecimal digits"
+    } else if transport(request) != Recorded and !only_explains(request) {
+      problem = "--operation applies only to a command that changes something"
+    }
+  }
+  if problem == "" and request is Forward(_) and host == "" { problem = "forward needs --host HOST; on this machine, use the port directly" }
+  if problem != "" { request = Misuse(problem) }
+  Invocation(host:, operation:, words:, request:)
 }

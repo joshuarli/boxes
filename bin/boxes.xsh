@@ -3,6 +3,7 @@
 use doctor
 use engine
 use options
+use remote
 use templates
 
 const VERSION = "0.1.0"
@@ -10,14 +11,24 @@ const SCHEMA = 1
 # The status env, nohup and container runtimes use for their own failure, as opposed to the command's.
 const EXEC_FAILED = 125
 
+# What ssh itself returns when it fails.
+const SSH_FAILED = 255
+
 const POLL = 200ms
 const CHUNK = 65536
 # The reader, such as head, has seen enough. 141 is what a shell reports for a program that SIGPIPE ended.
 const EPIPE = 32
+const READER_GONE = 141
 
 type Listing = {schema: Int, environments: List[engine.Environment]}
 type SnapshotListing = {schema: Int, snapshots: List[engine.Snapshot]}
+type Stated = {state: engine.EnvironmentState}
 type JobListing = {schema: Int, jobs: List[engine.Job]}
+
+let invocation = options.parse_invocation(args, env.get_or("BOXES_HOST", "")?)
+# What the host is given. It is recorded under an ID that also depends on the command.
+let operation = if invocation.operation == "" { engine.new_id()? } else { invocation.operation }
+let transport = options.transport(invocation.request)
 
 proc tools_root() [fs, process, error] -> Result[Path, Error] {
   Ok(process.script_path()?.resolve()?.parent().parent())
@@ -40,14 +51,21 @@ proc programs() -> Result[engine.Programs, Error] {
   Ok(engine.Programs(git: bin / "git", tmux: bin / "tmux"))
 }
 
+proc recorded_id() -> Result[Str, Error] {
+  engine.operation_id(operation, invocation.words)
+}
+
 proc proceed(step: Str) -> Result[Unit, Error] {
   Ok()
 }
 
-proc run_doctor(selected: options.DoctorOptions) [env, fs, io, process, error] -> Result[Int, Error] {
-  let host = env.get_or("BOXES_HOST", "boxes")?
-  let report = doctor.examine(tools_root()? / ".tools/bin/ssh", if selected.local { null } else { host })
-  if selected.json {
+proc pinned_ssh() -> Result[Path, Error] {
+  Ok(tools_root()? / ".tools/bin/ssh")
+}
+
+proc run_doctor(as_json: Bool) -> Result[Int, Error] {
+  let report = doctor.examine(pinned_ssh()?, invocation.host)
+  if as_json {
     print (json.encode(report)?)
   } else {
     print (doctor.render(report))
@@ -57,11 +75,11 @@ proc run_doctor(selected: options.DoctorOptions) [env, fs, io, process, error] -
 
 proc run_new(selected: options.NewOptions) -> Result[Int, Error] {
   if selected.snapshot != "" {
-    engine.restore(data_directory()?, selected.name, selected.snapshot, selected.full_copy, programs()?, proceed)?
+    engine.restore(data_directory()?, selected.name, selected.snapshot, selected.full_copy, programs()?, recorded_id()?, proceed)?
     return Ok(0)
   }
   let chosen = templates.load(tools_root()? / "templates", selected.template)?
-  engine.create(data_directory()?, selected.name, chosen, programs()?, proceed)?
+  engine.create(data_directory()?, selected.name, chosen, programs()?, recorded_id()?, proceed)?
   Ok(0)
 }
 
@@ -114,7 +132,7 @@ proc run_exec(selected: options.ExecOptions) -> Result[Int, Error] {
 }
 
 proc run_detach(selected: options.ExecOptions) -> Result[Int, Error] {
-  let number = engine.start_job(data_directory()?, programs()?.tmux, selected.name, selected.argv)?
+  let number = engine.start_job(data_directory()?, programs()?.tmux, selected.name, selected.argv, recorded_id()?)?
   print f"{number}"
   Ok(0)
 }
@@ -132,6 +150,11 @@ proc run_jobs_list(selected: options.InspectOptions) -> Result[Int, Error] {
   Ok(0)
 }
 
+# Wait before looking again. Returns false if nobody reads the output any more: a lost connection sends no signal.
+proc pause() -> Result[Bool, Error] {
+  Ok(unix.poll_fds([{fd: 1, events: []}], timeout: POLL)?.is_empty())
+}
+
 proc copy_new(fd: Int) -> Result[Unit, Error] {
   while true {
     let piece = unix.read_fd(fd, CHUNK)?
@@ -147,7 +170,7 @@ proc run_logs(selected: options.LogsOptions) -> Result[Int, Error] {
   var found = engine.job(data, tmux, selected.name, selected.job)?
   let log_file = engine.job_log(data, selected.name, selected.job)?
   while selected.follow and found.state == engine.Running and !log_file.exists()? {
-    time.sleep(POLL)?
+    if !pause()? { return Ok(READER_GONE) }
     found = engine.job(data, tmux, selected.name, selected.job)?
   }
   if !log_file.exists()? { return Ok(0) }
@@ -155,7 +178,7 @@ proc run_logs(selected: options.LogsOptions) -> Result[Int, Error] {
   defer unix.close_fd(fd)
   copy_new(fd)?
   while selected.follow and found.state == engine.Running {
-    time.sleep(POLL)?
+    if !pause()? { return Ok(READER_GONE) }
     # Ask before copying, so that what the job wrote last is not missed.
     found = engine.job(data, tmux, selected.name, selected.job)?
     copy_new(fd)?
@@ -168,7 +191,7 @@ proc run_wait(selected: options.JobOptions) -> Result[Int, Error] {
   let tmux = programs()?.tmux
   var found = engine.job(data, tmux, selected.name, selected.job)?
   while found.state == engine.Running {
-    time.sleep(POLL)?
+    if !pause()? { return Ok(READER_GONE) }
     found = engine.job(data, tmux, selected.name, selected.job)?
   }
   let status = found.status
@@ -185,7 +208,6 @@ proc run_kill(selected: options.JobOptions) -> Result[Int, Error] {
 }
 
 proc run_connect(name: Str) -> Result[Int, Error] {
-  if !unix.isatty(0) { return Err(engine.LifecycleError.Refused("connect needs a terminal")) }
   let data = data_directory()?
   let found = engine.running_environment(data, name)?
   (data.path / "tmux").mkdir(parents: true)?
@@ -197,7 +219,7 @@ proc run_connect(name: Str) -> Result[Int, Error] {
 }
 
 proc run_stop(name: Str) -> Result[Int, Error] {
-  engine.stop(data_directory()?, name, programs()?, proceed)?
+  engine.stop(data_directory()?, name, programs()?, recorded_id()?, proceed)?
   Ok(0)
 }
 
@@ -207,18 +229,18 @@ proc run_start(name: Str) -> Result[Int, Error] {
 }
 
 proc run_remove(selected: options.RemoveOptions) -> Result[Int, Error] {
-  engine.remove(data_directory()?, selected.name, selected.discard, programs()?, proceed)?
+  engine.remove(data_directory()?, selected.name, selected.discard, programs()?, recorded_id()?, proceed)?
   Ok(0)
 }
 
 proc run_fork(selected: options.ForkOptions) -> Result[Int, Error] {
   let wanted = if selected.count == 0 { engine.Named(selected.new_name) } else { engine.Numbered(selected.count) }
-  for name in engine.fork(data_directory()?, selected.name, wanted, selected.full_copy, programs()?, proceed)? { print (name) }
+  for name in engine.fork(data_directory()?, selected.name, wanted, selected.full_copy, programs()?, recorded_id()?, proceed)? { print (name) }
   Ok(0)
 }
 
 proc run_snapshot_save(selected: options.SaveOptions) -> Result[Int, Error] {
-  engine.save(data_directory()?, selected.name, selected.snapshot, selected.full_copy, programs()?, proceed)?
+  engine.save(data_directory()?, selected.name, selected.snapshot, selected.full_copy, programs()?, recorded_id()?, proceed)?
   Ok(0)
 }
 
@@ -236,8 +258,47 @@ proc run_snapshot_list(as_json: Bool) -> Result[Int, Error] {
 }
 
 proc run_snapshot_remove(name: Str) -> Result[Int, Error] {
-  engine.forget(data_directory()?, name, programs()?, proceed)?
+  engine.forget(data_directory()?, name, programs()?, recorded_id()?, proceed)?
   Ok(0)
+}
+
+proc run_forward(selected: options.ForwardOptions) -> Result[Int, Error] {
+  let answer = remote.call(pinned_ssh()?, invocation.host, ["inspect", selected.name, "--json"])?
+  if answer.status != 0 { return Ok(relay(answer)) }
+  if json.decode(answer.stdout)?.require(Stated)?.state != engine.Active {
+    return Err(engine.LifecycleError.Refused(f"{selected.name} is stopped; run: boxes --host {invocation.host} start {selected.name}"))
+  }
+  eprint f"boxes: 127.0.0.1:{selected.local_port} reaches port {selected.remote_port} of {invocation.host}; Ctrl-C ends it"
+  Ok(start(remote.tunnel(pinned_ssh()?, invocation.host, selected.local_port, selected.remote_port)))
+}
+
+proc relay(answer: remote.Answer) -> Int {
+  io.write_stdout(answer.stdout)
+  io.write_stderr(answer.stderr)
+  answer.status
+}
+
+pure repeated_by_hand() -> Str {
+  (["boxes", "--host", invocation.host, "--operation", operation] + invocation.words |> map { |word| shlex.quote(word) }).join(" ")
+}
+
+# Run the command on the host that the invocation names.
+proc run_there() -> Result[Int, Error] {
+  if transport == options.Attached {
+    return Ok(start(remote.attached(pinned_ssh()?, invocation.host, invocation.words, unix.isatty(0) and unix.isatty(1))))
+  }
+  let words = if transport == options.Recorded { ["--operation", operation] + invocation.words } else { invocation.words }
+  match remote.call(pinned_ssh()?, invocation.host, words) {
+    Ok(answer) => Ok(relay(answer))
+    Err(failure) => {
+      eprint f"boxes: {failure.message}"
+      if failure is remote.RemoteError.Lost and transport == options.Recorded {
+        eprint f"boxes: the host may still have finished. To learn the result, or to try again without acting twice, run:"
+        eprint f"  {repeated_by_hand()}"
+      }
+      Ok(SSH_FAILED)
+    }
+  }
 }
 
 proc finish(outcome: Result[Int, Error], failure_status: Int) -> Result[Int, Error] {
@@ -252,6 +313,10 @@ proc finish(outcome: Result[Int, Error], failure_status: Int) -> Result[Int, Err
 
 on SIGINT [io] {
   eprint "boxes: interrupted"
+  if invocation.host != "" and transport == options.Recorded {
+    eprint "boxes: the host may still finish. To learn the result, or to try again without acting twice, run:"
+    eprint f"  {repeated_by_hand()}"
+  }
   exit 130
 }
 
@@ -260,7 +325,14 @@ on SIGTERM [io] {
   exit 143
 }
 
-match options.parse_request(args) {
+if invocation.request is options.Connect(_) and !unix.isatty(0) {
+  eprint "boxes: connect needs a terminal"
+  exit 1
+}
+
+if invocation.host != "" and transport != options.Stays { exit finish(run_there(), SSH_FAILED)? }
+
+match invocation.request {
   options.Help => print (options.reference())
   options.CommandHelp(name) => print (options.command_help(name))
   options.Version => {
@@ -280,7 +352,7 @@ match options.parse_request(args) {
   options.JobsList(selected) => { exit finish(run_jobs_list(selected), 1)? }
   options.JobsLogs(selected) => {
     match run_logs(selected) {
-      Err(failure) if failure.errno == EPIPE => { exit 141 }
+      Err(failure) if failure.errno == EPIPE => { exit READER_GONE }
       outcome => { exit finish(outcome, 1)? }
     }
   }
@@ -294,5 +366,6 @@ match options.parse_request(args) {
   options.SnapshotSave(selected) => { exit finish(run_snapshot_save(selected), 1)? }
   options.SnapshotList(as_json) => { exit finish(run_snapshot_list(as_json), 1)? }
   options.SnapshotRemove(name) => { exit finish(run_snapshot_remove(name), 1)? }
-  options.Doctor(selected) => { exit finish(run_doctor(selected), 1)? }
+  options.Forward(selected) => { exit finish(run_forward(selected), 1)? }
+  options.Doctor(as_json) => { exit finish(run_doctor(as_json), 1)? }
 }

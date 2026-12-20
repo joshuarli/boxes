@@ -1,7 +1,7 @@
 use options
 
 pure refusal(words: List[Str]) -> Str {
-  match options.parse_request(words) {
+  match options.parse_invocation(words, "").request {
     options.Misuse(message) => message
     else => "accepted"
   }
@@ -68,4 +68,21 @@ test unknown_and_repeated_arguments_are_refused {
   assert refusal(["inspect", "a", "b"]) == "inspect: unexpected argument b"
   assert refusal(["exec", "box", "true"]) == "exec: unexpected argument true"
   assert refusal(["exec", "box", "--"]) == "exec: missing -- COMMAND"
+}
+
+test the_options_before_a_command_choose_where_and_under_which_id_it_runs {
+  let plain = options.parse_invocation(["ls", "--json"], "far")
+  assert plain.host == "far" and plain.operation == "" and plain.words == ["ls", "--json"]
+  let full = options.parse_invocation(["--operation", "0123456789abcdef", "--host=near", "fork", "box", "--count", "2"], "far")
+  assert full.host == "near" and full.operation == "0123456789abcdef" and full.words == ["fork", "box", "--count", "2"]
+  assert refusal(["--host"]) == "--host needs HOST" and refusal(["--host=", "ls"]) == "--host needs HOST"
+  assert refusal(["--host", "-oProxyCommand=x", "ls"]) == "HOST must not start with a hyphen"
+  assert "16 lowercase hexadecimal" in refusal(["--operation", "../x", "rm", "box"])
+  assert "changes something" in refusal(["--operation", "0123456789abcdef", "ls"])
+  match options.parse_invocation(["--operation", "0123456789abcdef", "rm", "-h"], "").request {
+    options.CommandHelp(name) => { assert name == "rm" }
+    else => { test.fail("rm -h did not ask for help") }
+  }
+  assert "needs --host" in refusal(["forward", "box", "80:80"])
+  for ports in ["80", "80:", "80:0", "80:65536", "1:2:3", "a:b"] { assert "two port numbers" in refusal(["--host", "far", "forward", "box", ports]) }
 }

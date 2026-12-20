@@ -2,7 +2,7 @@
 
 Personal remote development environments: one small always-on control host, reached over SSH and Tailscale, with larger builds sent to machines that can do them.
 
-Today `boxes` makes, uses and removes environments on the machine you are using, runs jobs in them that outlive your terminal, and copies them. Remote environments are [planned](docs/roadmap.md).
+Today `boxes` makes, uses and removes environments on the machine you are using, runs jobs in them that outlive your terminal, and copies them. With `--host` it does the same on another machine over SSH. The control host cannot run it [yet](docs/roadmap.md).
 
 ## Set up
 
@@ -46,7 +46,18 @@ bin/boxes new again --snapshot before-rewrite     # works even after demo is rem
 
 A copy shares unchanged data with its source, so it takes little space. That needs a filesystem that can clone files, such as APFS on a Mac. Elsewhere the command says so, and `--full-copy` copies every byte. Copying refuses while a job or the session runs, or if a file changes meanwhile.
 
-Environments live in `~/.local/share/boxes`. Set `BOXES_DATA` to use another directory.
+To use environments on another machine, clone this repository to `~/repos/boxes` there and run `make setup` in it. Then name the machine before any command, or set `BOXES_HOST`:
+
+```sh
+bin/boxes --host threadripper doctor
+bin/boxes --host threadripper new demo --template native
+bin/boxes --host threadripper connect demo
+bin/boxes --host threadripper forward demo 8080:3000   # its port 3000, at 127.0.0.1:8080 here
+```
+
+A command whose connection drops is sent again and never acts twice. If the connection stays down, boxes prints the command that fetches the result later. `exec`, `connect` and `jobs logs` are not sent again, so run long work with `exec --detach`.
+
+Environments live in `~/.local/share/boxes` on the machine that runs them. Set `BOXES_DATA` to use another directory.
 
 `bin/boxes -h` prints every command. Commands that report something take `--json`. Exit status is 0 on success, 1 on failure, 2 on a usage error and 130 after Ctrl-C. `exec` returns the command's own status, or 125 if boxes failed first, 126 if the command could not be run and 127 if it was not found.
 
