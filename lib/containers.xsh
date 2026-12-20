@@ -8,7 +8,8 @@ use sessions
 # Not DOCKER_HOST: an engine on another machine would mount that machine's directories.
 const ENGINE = "unix:///run/ctrs/docker.sock"
 const WORKSPACE = "/workspace"
-const HOME = "/home/boxes"
+# Where images made for root look for programs, such as /root/.cargo/bin. Nobody is root inside, so it is free.
+const HOME = "/root"
 const GIT = "/opt/boxes-git"
 # How long an unattended check may keep its container.
 const CHECK_SECONDS = "600"
@@ -74,6 +75,13 @@ pure container(id: Str) -> Str {
   f"boxes-{id}"
 }
 
+# Programs such as ssh refuse to run for a user without a name, and no image knows this one. Return the mounts that name it.
+proc accounts(directory: Path, user: Str) -> Result[List[Str], Error] {
+  (directory / "passwd").write(f"root:x:0:0:root:{HOME}:/bin/sh\nboxes:x:{user}::{HOME}:/bin/sh\nnobody:x:65534:65534:nobody:/:/sbin/nologin\n")?
+  (directory / "group").write(f"root:x:0:\nboxes:x:{user.split(":")[1]}:\nnobody:x:65534:\n")?
+  Ok(["--volume", f"{directory / "passwd"}:/etc/passwd:ro", "--volume", f"{directory / "group"}:/etc/group:ro"])
+}
+
 # Files made inside belong to whoever owns the directory outside.
 proc owner(directory: Path) -> Result[Str, Error] {
   let found = fs.stat(directory)?
@@ -108,8 +116,9 @@ export proc start(client: Path, id: Str, name: Str, image: Str, directory: Path)
   let workspace = directory / "workspace"
   let home = directory / "home"
   home.mkdir(parents: true)?
-  let _ = answer(client, ["run", "--detach"] + CONFINED + [
-    "--name", container(id), "--hostname", name, "--user", owner(workspace)?, "--workdir", WORKSPACE, "--env", f"HOME={HOME}",
+  let user = owner(workspace)?
+  let _ = answer(client, ["run", "--detach"] + CONFINED + accounts(directory, user)? + [
+    "--name", container(id), "--hostname", name, "--user", user, "--workdir", WORKSPACE, "--env", f"HOME={HOME}",
     "--volume", f"{workspace}:{WORKSPACE}", "--volume", f"{home}:{HOME}", "--entrypoint", "sleep", image, "infinity",
   ])?
   Ok()
@@ -148,9 +157,10 @@ export pure command(client: Path, id: Str, name: Str, terminal: Bool, argv: List
   reporting_signals(inside(client, id, name, if terminal { TERMINAL } else { ["--interactive"] }, argv))
 }
 
-## The command that opens the image's preferred shell in the caller's terminal.
+## The command that opens the image's preferred shell in the caller's terminal. Not a login shell: Alpine's profile would
+## replace the image's PATH, so that a program `exec` finds would be missing here.
 export pure shell(client: Path, id: Str, name: Str) -> List[Str] {
-  inside(client, id, name, TERMINAL, ["/bin/sh", "-c", r"""exec "${SHELL:-/bin/sh}" -l"""])
+  inside(client, id, name, TERMINAL, ["/bin/sh", "-c", r"""exec "${SHELL:-/bin/sh}" """])
 }
 
 ## The command that runs a numbered job, so that `end_jobs` can find it.

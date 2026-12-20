@@ -62,6 +62,20 @@ test the_image_is_downloaded_once_and_the_container_started_when_needed {
   }
 }
 
+# An image cannot know who will use it, and programs such as ssh refuse a user without a name.
+test the_owner_has_a_name_inside {
+  tempdir dir {
+    let at = make(dir)?
+    let _ = succeed(at, ["exec", "box", "--", "true"])?
+    let started = [line for line in (at.engine / "calls").read_text()?.lines() if line.starts_with("run ")][0]
+    let mounted = [word.split(":")[0] for word in started.split(" ") if word.ends_with(":/etc/passwd:ro") or word.ends_with(":/etc/group:ro")]
+    let uid = (run.text id -u)?.trim()
+    let gid = (run.text id -g)?.trim()
+    assert f"boxes:x:{uid}:{gid}:" in Path(mounted[0]).read_text()?
+    assert f"boxes:x:{gid}:" in Path(mounted[1]).read_text()?
+  }
+}
+
 test exec_returns_the_commands_status_or_125 {
   tempdir dir {
     let at = make(dir)?
