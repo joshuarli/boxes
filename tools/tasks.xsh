@@ -7,16 +7,25 @@ let root = process.script_path()?.resolve()?.parent().parent()
 let catalog = task_runner.Catalog(
   steps: [
     task_runner.Step(name: "xsh-check", needs: [], resources: [], effects: [],
-                     action: .Argv([".tools/bin/xsht", "check", "bin/boxes.xsh", "infra/infra.xsh", "lib", "tests", "tools"])),
+                     action: .Argv([".tools/bin/xsht", "check", "bin/boxes.xsh", "image/image.xsh", "image/inspect.xsh", "infra/infra.xsh", "lib", "tests", "tools"])),
     task_runner.Step(name: "xsh-test", needs: ["xsh-check"], resources: [], effects: [.Write],
                      action: .Argv([".tools/bin/xsht", "test"])),
     task_runner.Step(name: "tofu-format", needs: [], resources: [], effects: [],
                      action: .Argv([".tools/bin/tofu", "fmt", "-check", "-diff", "infra"])),
+    task_runner.Step(name: "image-lock", needs: [], resources: ["image"], effects: [.Network, .Write],
+                     action: .Argv([".tools/bin/xsh", "image/image.xsh", "--", "lock"])),
+    task_runner.Step(name: "image-build", needs: [], resources: ["image"], effects: [.Network, .Write],
+                     action: .Argv([".tools/bin/xsh", "image/image.xsh", "--", "build"])),
+    task_runner.Step(name: "image-qualify", needs: [], resources: ["image"], effects: [.Network, .Write],
+                     action: .Argv([".tools/bin/xsh", "image/image.xsh", "--", "qualify"])),
   ],
   tasks: [
     task_runner.Task(name: "check", summary: "everything lint and test do", targets: ["xsh-test", "tofu-format"]),
     task_runner.Task(name: "lint", summary: "type-check the XSH code and check the OpenTofu formatting", targets: ["xsh-check", "tofu-format"]),
     task_runner.Task(name: "test", summary: "type-check and test the XSH code", targets: ["xsh-test"]),
+    task_runner.Task(name: "image", summary: "build the control host image from its package lock", targets: ["image-build"]),
+    task_runner.Task(name: "image-lock", summary: "resolve the packages of the image again and rewrite the lock", targets: ["image-lock"]),
+    task_runner.Task(name: "image-qualify", summary: "boot the newest image in QEMU and check it", targets: ["image-qualify"]),
   ],
 )
 

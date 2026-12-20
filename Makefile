@@ -4,7 +4,7 @@ BUILDLIB := sh bootstrap/buildlib-tasks
 INFRA := .tools/bin/xsh infra/infra.xsh --
 export TMPDIR
 
-.PHONY: help setup check lint test test-ci clean infra-login infra-plan infra-apply infra-output
+.PHONY: help setup check lint test test-ci clean image image-lock image-qualify infra-login infra-plan infra-apply infra-output
 
 help:
 	@printf '%s\n' \
@@ -14,6 +14,9 @@ help:
 	  'make test          type-check and run the offline tests' \
 	  'make test-ci       run make test without a network, on a Linux CI runner' \
 	  'make clean         remove the toolchain links; make setup restores them' \
+	  'make image         build the control host image from its package lock, on Linux with KVM' \
+	  'make image-qualify boot the newest image in QEMU and check it over IPv6-only internet' \
+	  'make image-lock    resolve the packages of the image again and rewrite the lock' \
 	  'make infra-login   sign in to Google Cloud with the personal account' \
 	  'make infra-plan    preview infrastructure changes and save the plan; changes nothing' \
 	  'make infra-apply   show the saved plan, ask, then apply exactly that' \
@@ -25,7 +28,7 @@ $(TMPDIR):
 setup: | $(TMPDIR)
 	@$(BUILDLIB) tools/setup.xsh
 
-check lint test: | $(TMPDIR)
+check lint test image image-lock image-qualify: | $(TMPDIR)
 	@$(BUILDLIB) tools/tasks.xsh run $@
 
 # Hosted runners let only root create a network namespace.
