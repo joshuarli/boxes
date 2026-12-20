@@ -21,7 +21,8 @@ export proc boxes(data: Path, argv: List[Str]) -> Result[Outcome, Error] {
 ## Run the boxes of another checkout and report how it ended.
 export proc boxes_of(root: Path, data: Path, argv: List[Str]) -> Result[Outcome, Error] {
   let entry = root / "bin/boxes"
-  let out = env ({BOXES_DATA: data}) { run.capture --text $entry @argv }?
+  # xsht gives its module path to the programs it starts, and that would hide that a checkout has none of its own.
+  let out = env ({BOXES_DATA: data}) { run.capture --text env -u XSH_MODULE_PATH $entry @argv }?
   Ok(Outcome(code: out.status.exit_code()?, stdout: out.stdout, stderr: out.stderr))
 }
 
@@ -37,6 +38,7 @@ proc copy_of_boxes(dir: Path) -> Result[Path, Error] {
   let root = fs.cwd()?
   let copied = dir / "client"
   for name in ["bin", "lib", "templates"] { let _ = fs.copy_tree(root / name, copied / name, parents: true)? }
+  (root / "xsht-config.ini").copy(to: copied / "xsht-config.ini")?
   (copied / ".tools/bin").mkdir(parents: true)?
   for name in ["xsh", "git", "tmux"] { fs.symlink((root / ".tools/bin" / name).resolve()?, copied / ".tools/bin" / name)? }
   Ok(copied)

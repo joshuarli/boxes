@@ -179,7 +179,7 @@ proc qualify(work: Path, disk: Path, iso: Path, share: Path, ssh: Path, key: Pat
   print --flush f"ok    login over SSH by key after {(time.monotonic()? - started) / 1000000} ms"
   check_boot(remote)?
   require(remote, "the boot without a data disk leaves its mount point unwritable", f"! mountpoint -q {DATA}; ! doas touch {DATA}/file 2>/dev/null")?
-  require(remote, "boxes refuses to run without its data disk", "if boxes ls >/dev/null 2>&1; then exit 1; fi; boxes ls 2>&1 | grep -o 'its disk may not be mounted'")?
+  require(remote, "boxes refuses to run without its data disk", "if answer=$(boxes ls 2>&1); then exit 1; fi; echo \"$answer\" | grep -o 'its disk may not be mounted' || { echo \"$answer\" | head; exit 1; }")?
   check_internet(remote)?
   require(remote, "a tmux session starts", "tmux new-session -d -s qualify 'sleep 600'")?
   require(remote, "the tmux session outlives its connection", "tmux has-session -t qualify")?
