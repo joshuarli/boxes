@@ -3,16 +3,6 @@ Next: 29
 
 # TODO
 
-### BOX-1 · P2 · Build the control host's Alpine image
-
-- **Area:** Infrastructure / image
-- **Where:** image/; docs/rfc/BOX-1-alpine-image.md
-- **Problem:** The image is built from a lock with boxes on it and qualified offline, but Google's import, its IPv4 and IPv6 leases and its MTU have never been tried. An image without a working network locks everybody out, because no account has a password.
-- **Recommendation:** Import the image and boot it on a throwaway instance, log in with the real key over IPv6, run boxes there, and delete the instance and the image. This costs money, so Joshua approves it first. Do not touch the live VM in this ticket.
-- **Fix with:** none
-- **Effort:** M
-- **Design:** docs/rfc/BOX-1-alpine-image.md
-
 ### BOX-3 · P2 · Replace the Ubuntu VM with the Alpine image
 
 - **Area:** Infrastructure
@@ -21,7 +11,7 @@ Next: 29
 - **Recommendation:** Back up the old disk and prove the restore as the RFC describes; until then the VM and its disk stay protected. Roll by attaching a new boot disk to the same instance if the trial in the IaC roadmap shows that Google allows it, because nothing is then deleted; otherwise replace the instance. Then add the protected data disk, enroll Tailscale, close public SSH, delete cloud-init.yaml and delete the uploaded image. Make the change with the cloud engine of IaC if its steps CE-2 and CE-3 are proven by then, and otherwise with OpenTofu.
 - **Fix with:** none
 - **Effort:** M
-- **Blocked by:** BOX-1, owner: approve deleting the Ubuntu disk after seeing the verified backup
+- **Blocked by:** owner: approve deleting the Ubuntu disk after seeing the verified backup
 
 ### BOX-4 · P2 · Bring the host under IaC
 
