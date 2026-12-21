@@ -17,7 +17,7 @@ Four lanes run in parallel. Nothing in lanes B, C or D waits for the control hos
 | Lane | Goal | Now | Then |
 | --- | --- | --- | --- |
 | A Infrastructure | The control host runs our own Alpine image, with proven deployment and recovery | BOX-3 | BOX-4, BOX-10 |
-| B Core product | Environments, jobs and copies work on a local machine, then over SSH | BOX-28 | BOX-23 |
+| B Core product | Environments, jobs and copies work on a local machine, then over SSH | BOX-28 | |
 | C Fleet compliance | Fleet policy and CI check every change | BOX-11 | |
 | D Compute research | Evidence for choosing a VM backend. Storage is [measured](rfc/BOX-5-lifecycle.md#snapshots-and-forks) | Waits for the fleet's microVM comparison | VM backend |
 
