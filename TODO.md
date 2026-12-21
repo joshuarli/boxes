@@ -48,6 +48,8 @@ Next: 30
 - **Where:** ~/usr tools/swarm; docs/swarm.md
 - **Problem:** usr's swarm and its attack test have run only on a Mac, with a copy of boxes adapted to the Mac's engine and a scripted model. Nothing has run on Linux, with unmodified boxes, or with a real model.
 - **Recommendation:** Approved by the owner on 2026-12-21: real-model spend for this qualification, and deploying ctrs at or after e29b67a8 (bounded output) to Threadripper first. Deploy ctrs, then run `sh tools/swarm/tests/test.sh attacks HOST` and one six-lane real-model swarm against container environments on Threadripper, measuring wall time, the engine's memory and each lane's outcome.
+- **Progress (2026-12-21):** ctrs release 93944248 (bounded output, agent protocol 14) is qualified in an isolated namespace and ready to install, with the usr pin in usr #276 (CI green, held until the install). The install is held because restarting `/run/ctrs` also stops `niceforge-local-amd64`, the persistent Niceforge CI instance that the niceforge-linuxqual session runs from m1-max. Its restart policy is `no`, and its controller, forge and runner are started by `make local-up` inside it (niceforge docs/forge.md). That session was asked over agent-mail at 07:55 UTC for a window and has not answered.
+- **Unblock:** that session or the owner agrees a window. Then: `make local-down` in the container, the OpenRC upgrade from ctrs docs/install.md, `docker start niceforge-local-amd64`, `make local-up LOCAL_ROOT=/home/josh/d/nfl`, merge usr #276, then the attack test and the six-lane swarm.
 - **Fix with:** none
 - **Effort:** S
 
