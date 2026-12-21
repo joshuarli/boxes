@@ -19,7 +19,7 @@ make infra-apply
 
 ## Recover a lost state file
 
-The state file, `infra/terraform.tfstate`, is kept only on the machine that last applied, and stays out of Git. It was first written on 2026-12-19 by importing the running VM. If it is lost, `infra/imports.tf` imports the resources again. With no state, that first plan read:
+The state file, `infra/terraform.tfstate`, is kept only on the machine that last applied, and stays out of Git. Since 2026-12-21 that is Threadripper, which holds the cloud engine's state too. It was first written on 2026-12-19 by importing the running VM. If it is lost, `infra/imports.tf` imports the resources again. With no state, that first plan read:
 
 ```text
 Plan: 5 to import, 0 to add, 1 to change, 0 to destroy.
