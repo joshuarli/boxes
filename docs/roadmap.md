@@ -1,5 +1,11 @@
 # Roadmap
 
+This is the single plan for this repository: all current and future work, and the handoff for resuming it. Campaigns are sections below, and their items interleave in **Sequence**. "Resume the roadmap" means continue from **Status**.
+
+## Status
+
+**winding down** (2026-12-21). Nothing new starts.
+
 Four lanes run in parallel. Nothing in lanes B, C or D waits for the control host or touches live infrastructure.
 
 | Lane | Goal | Now | Then |
