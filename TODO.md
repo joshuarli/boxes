@@ -42,15 +42,6 @@ Next: 30
 - **Fix with:** none
 - **Effort:** M
 
-### BOX-26 · P3 · Let commands read the record while another writes
-
-- **Area:** Core product / reliability
-- **Where:** lib/engine.xsh (begin, upgrade, open_to_read)
-- **Problem:** A command waits up to 60 s to begin a change, but SQLite's 5 s limit still applies to reading and to committing. With the database locked exclusively for 7.5 s, ls, rm and exec failed with "database is locked", and a reader that held on for 7.5 s made new fail and undo its work. Only a disk that stalls for seconds does this, and nothing is lost.
-- **Recommendation:** Measure SQLite's WAL mode, in which readers and the writer do not wait for each other, against retrying each read and commit. Check that WAL keeps a commit through a power cut, and that docs about copying the data directory name its extra files.
-- **Fix with:** none
-- **Effort:** S
-
 ### BOX-28 · P3 · Qualify swarm on a Linux host with real boxes
 
 - **Area:** Core product / agents
