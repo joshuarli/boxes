@@ -7,8 +7,8 @@ This is the single plan for this repository: all current and future work, and th
 **paused 2026-12-21.** Resume on Threadripper, which is now the only cloud controller.
 - Last accepted: `main` at `6f1c1da`. `make check` is green on the Mac (110 passed, 3 skipped) and on Threadripper (113 passed).
 - Threadripper holds the only cloud state: IaC's engine state in `~/.local/state/iac/cloud/boxes` (an encrypted copy saved after every change to `~/iac-state/boxes`) and OpenTofu's `infra/terraform.tfstate`. The Mac's copies are retired. Threadripper has the Google sign-ins and `~/.ssh/boxes`; a read-only plan of the real state there shows nothing to change. OpenTofu cannot run there, because gcloud is pinned for macOS only. Using it as the fallback for BOX-3 means moving `infra/terraform.tfstate` back to the Mac for that one operation.
-- Lane A, next BOX-3: blocked on the owner approving deletion of the Ubuntu disk (the backup was verified: [runbook](../runbook/README.md)). The plan is to swap the boot disk on the same instance through IaC's engine and keep the old disk until rollback has been shown. It needs IaC CE-2's complete drill run and CE-5.
-- Lane B, next BOX-28: a six-lane real-model swarm on Threadripper. It needs the owner to approve model spend and deployment of ctrs `e29b67a8` (bounded output) to Threadripper.
+- Lane A, next BOX-3, approved: swap the boot disk on the same instance through IaC's engine. Delete the Ubuntu disk only once Alpine is qualified and a rollback by reattaching it has been shown. It waits for IaC CE-2's complete drill run (approved) and CE-5.
+- Lane B, next BOX-28, approved together with its model spend: first deploy ctrs at or after `e29b67a8` (bounded output) to Threadripper, then run a six-lane real-model swarm there and measure it.
 - Lane C: BOX-11. Parked branch: `experiment/cloud-read`, the 2026-12-19 cloud read experiment, which IaC's engine (CE-1) superseded. It is kept for reference only; delete it once nobody needs it.
 - First command: `cd ~/repos/boxes && git pull && TMPDIR=$HOME/.s/boxes make check`.
 

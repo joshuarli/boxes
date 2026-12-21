@@ -8,10 +8,9 @@ Next: 29
 - **Area:** Infrastructure
 - **Where:** infra/main.tf; infra/cloud-init.yaml; runbook/README.md
 - **Problem:** Moving to the new image replaces the instance or its boot disk, and the 30 GB Ubuntu boot disk then goes. prevent_destroy blocks that until it is lifted on purpose. The disk's contents were backed up and restored elsewhere on 2026-12-21 (runbook: The Ubuntu disk's backup); it held almost nothing of its own.
-- **Recommendation:** Back up the old disk and prove the restore as the RFC describes; until then the VM and its disk stay protected. Roll by attaching a new boot disk to the same instance if the trial in the IaC roadmap shows that Google allows it, because nothing is then deleted; otherwise replace the instance. Then add the protected data disk, enroll Tailscale, close public SSH, delete cloud-init.yaml and delete the uploaded image. Make the change with the cloud engine of IaC if its steps CE-2 and CE-3 are proven by then, and otherwise with OpenTofu.
+- **Recommendation:** Approved by the owner on 2026-12-21: give the same instance a new Alpine boot disk through IaC's cloud engine. The drill has shown that Google allows it, and nothing is deleted. Keep the Ubuntu boot disk, protected, until Alpine is fully qualified and rolling back by reattaching it has been shown; only then delete it. Then add the protected data disk, enroll Tailscale, close public SSH, delete cloud-init.yaml and delete the uploaded image. If the engine is not ready, OpenTofu remains the fallback, but it runs only on a Mac (gcloud is pinned for macOS), so move infra/terraform.tfstate back to the Mac for that operation.
 - **Fix with:** none
 - **Effort:** M
-- **Blocked by:** owner: approve deleting the Ubuntu disk after seeing the verified backup
 
 ### BOX-4 · P2 · Bring the host under IaC
 
