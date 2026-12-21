@@ -43,6 +43,33 @@ ssh -F none -i ~/.ssh/boxes -o 'ProxyCommand=ssh -W [%h]:%p threadripper' ubuntu
 
 The VM accepts a changed key only after `make infra-apply`. If the private key is lost, put a new public key in `infra/boxes.pub` and apply. Google Cloud delivers it through instance metadata without a restart, provided the VM's guest agent is running.
 
+## The Ubuntu disk's backup
+
+BOX-3 replaces the Ubuntu boot disk, so its contents were backed up on 2026-12-21, following the [image design](../docs/rfc/BOX-1-alpine-image.md).
+
+The disk held almost nothing of its own:
+
+- `/home/ubuntu` was 28 KB, `/root` 20 KB and `/etc` 6.1 MB, with no modified configuration files from packages.
+- There was no service data, `/srv` and `/opt` were empty, and the only crontab was the packaged `e2scrub_all`.
+- Its 53 manually installed packages are the Ubuntu server set plus `tailscale`.
+- The only state of note is Tailscale's node identity in `/var/lib/tailscale`. The Alpine host enrolls afresh.
+
+The archive is `threadripper:backups/boxes-ubuntu/ubuntu-disk-2026-12-21.tar.age`, 3.6 MB, with SHA-256 `416773f5eb5637b0bae53f9eba958b7f0c4d0d2b6dbe7f8cbcc3edbf564ed942`.
+
+- **Contents:** `/home`, `/root`, `/etc`, `/var/lib/tailscale`, `/var/spool/cron`, `/usr/local` and `/var/lib/cloud`, with numeric owners. Beside them are the lists of manual packages, package selections, snaps and enabled units, and `manifest.sha256`, which the host computed over every file.
+- **Encryption:** it is encrypted to the iac state-backup key, because it holds credentials such as `/etc/shadow` and the Tailscale node key.
+- **Check:** the copy fetched back from Threadripper was decrypted into an empty directory, and all 924 files matched the manifest.
+
+To restore it, run this in an empty directory:
+
+```sh
+scp threadripper:backups/boxes-ubuntu/ubuntu-disk-2026-12-21.tar.age .
+rage -d -i ~/.config/iac/state-backup.key ubuntu-disk-2026-12-21.tar.age | tar -xpf -
+shasum -a 256 -c manifest.sha256
+```
+
+There is one copy, so the disk itself stays until the owner approves deleting it.
+
 ## Costs
 
 The resources fit Google's Always Free allowance: one `e2-micro` in an eligible US region, 30 GB of standard disk and 1 GB of outbound traffic a month. That is not a billing guarantee. A public IPv4 address, snapshots, extra disks, stored images and further traffic can all cost money. Set a budget alert; it warns but does not cap spending.
