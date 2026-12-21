@@ -1,5 +1,5 @@
 Prefix: BOX
-Next: 29
+Next: 30
 
 # TODO
 
@@ -42,15 +42,6 @@ Next: 29
 - **Fix with:** none
 - **Effort:** M
 
-### BOX-23 · P3 · Flush copies with symbolic links without a system-wide sync
-
-- **Area:** Core product / reliability
-- **Where:** lib/engine.xsh (flush_copies); lib/copies.xsh (can_fsync)
-- **Problem:** A fork or snapshot of more than 64 entries, or with any symbolic link or FIFO, still ends in sync(), which waits for what every other program has yet to write. While a virtual machine wrote 5 GB on Threadripper, a_fork_has_the_same_files_and_its_own_identity ran into the 120 s limit of a test.
-- **Recommendation:** Find out whether an fsync of its directory also saves a new symbolic link on ext4, XFS, btrfs and APFS, from their documentation or a test that cuts the power of a virtual machine. If so, let can_fsync accept links. For large copies, compare syncfs with sync() on a busy disk.
-- **Fix with:** none
-- **Effort:** S
-
 ### BOX-26 · P3 · Let commands read the record while another writes
 
 - **Area:** Core product / reliability
@@ -69,3 +60,12 @@ Next: 29
 - **Fix with:** none
 - **Effort:** S
 
+### BOX-29 · P4 · Prove on APFS that fsync of a directory writes a new symbolic link
+
+- **Area:** Core product / reliability
+- **Where:** lib/copies.xsh (fsyncs_links, sync_filesystem)
+- **Problem:** On Linux, copies with symbolic links or FIFOs end in fsync of each directory, and larger copies in syncfs of the filesystem that holds them. Kernel code shows that ext4, XFS and btrfs write a new link with its directory; Apple documents nothing of APFS for it, so macOS still ends such copies in a system-wide sync(), which its manual says may return before the buffers are written. No measurement yet shows syncfs beating sync() on Linux: with one busy writer on the same filesystem both took the same time, and a busy writer on another filesystem needs a guest with its own disk.
+- **Recommendation:** On the Mac, create a link and a FIFO in a directory, fsync only the directory in a disposable macOS virtual machine, cut its power, and see whether both survive. If they do, let fsyncs_links be true on macOS. Measure syncfs against sync() with a writer on a second filesystem in a disposable guest.
+- **Fix with:** none
+- **Effort:** S
+- **Blocked by:** owner: connect the macOS laptop

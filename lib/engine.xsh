@@ -543,7 +543,9 @@ proc copy_files(data: DataDirectory, source: Source, origin: Origin, claims: Lis
 # A system-wide sync also waits for what every other program has yet to write, which can take minutes. An fsync of
 # each entry does not, but costs more than one sync when there are many.
 proc flush_copies(data: DataDirectory, from: Path, entries: List[copies.Entry], claims: List[Claim]) -> Result[Unit, Error] {
-  if entries.len() * claims.len() > MOST_ENTRIES_TO_FSYNC or !copies.can_fsync(entries) { return fs.sync() }
+  if entries.len() * claims.len() > MOST_ENTRIES_TO_FSYNC or !copies.can_fsync(entries, links: copies.fsyncs_links()?) {
+    return copies.sync_filesystem(data.path)
+  }
   for claim in claims {
     let directory = directory_of(data, claim.subject, claim.id)
     copies.fsync(from, entries, directory / "workspace")?

@@ -43,15 +43,42 @@ proc copy_entry(entry: Entry, to: Path, full: Bool) -> Result[Unit, Error] {
   fs.set_times(to, mtime_ns: entry.modified_ns)
 }
 
-## Whether `fsync` can write a copy of these to the disk: it has to open each one, and opens only files and
-## directories.
-export pure can_fsync(entries: List[Entry]) -> Bool {
-  [entry for entry in entries if entry.kind not in ["file", "dir"] or entry.mode / 256 % 2 == 0].is_empty()
+proc on_linux() -> Result[Bool, Error] {
+  Ok(system.uname()?.sysname == "Linux")
 }
 
-## Write to the disk what `copy` made at `dest` of what `listing` found in `root`.
+## Write to the disk everything pending in the filesystem that holds `path`, so as to wait for no other. Only
+## Linux can name one filesystem; elsewhere it writes them all.
+export proc sync_filesystem(path: Path) -> Result[Unit, Error] {
+  if on_linux()? { fs.sync_path(path, mode: "filesystem") } else { fs.sync() }
+}
+
+## Whether the fsync of a directory writes a new symbolic link or FIFO in it to the disk on this host. Neither can
+## be opened to fsync it: a symbolic link is followed, and may dangle. On Linux, the fsync of a directory makes
+## ext4 commit its journal, XFS force its log up to the directory's last change, which one transaction made
+## together with the link, and btrfs log the inodes of the directory's new entries, with the target of a link.
+## Apple documents nothing of APFS for this, so macOS keeps the system-wide sync until a test on APFS shows
+## otherwise.
+export proc fsyncs_links() -> Result[Bool, Error] { on_linux() }
+
+## Whether `fsync` can write a copy of these to the disk. It opens each file and directory, which needs the
+## owner's permission to read, and leaves a symbolic link or FIFO to the fsync of its directory, which only
+## `links` trusts. A socket is not copied.
+export pure can_fsync(entries: List[Entry], links: Bool) -> Bool {
+  [
+    entry for entry in entries
+    if match entry.kind {
+      "file" | "dir" => entry.mode / 256 % 2 == 0
+      "symlink" | "fifo" => !links
+      "socket" => false
+      else => true
+    }
+  ].is_empty()
+}
+
+## Write to the disk what `copy` made at `dest` of what `listing` found in `root`, given `can_fsync`.
 export proc fsync(root: Path, entries: List[Entry], dest: Path) -> Result[Unit, Error] {
-  let _ = entries |> par-map(jobs: WORKERS) { |entry|
+  let _ = [entry for entry in entries if entry.kind in ["file", "dir"]] |> par-map(jobs: WORKERS) { |entry|
     fs.fsync(counterpart(root, dest, entry.path))?
     true
   } |> count()

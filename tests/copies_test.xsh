@@ -45,12 +45,54 @@ test a_fork_has_the_same_files_and_its_own_identity {
     let original = workspace(data, "box")?
     let twin = workspace(data, "twin")?
     assert contents(twin)? == contents(original)?
+    # Neither this fork nor its files should wait for anything but its own entries to reach the disk.
+    assert copies.can_fsync(copies.listing(original)?, links: true)
     assert (twin / "hard").read_text()? == "open\n"
     assert support.succeed(data, ["exec", "twin", "--", "sh", "-c", "echo changed >open; echo $BOXES_ENVIRONMENT"])? == "twin\n"
     assert (original / "open").read_text()? == "open\n"
     assert support.succeed(data, ["ls"])? == "box  running  native\ntwin  running  native\n"
     let _ = support.succeed(data, ["rm", "box", "--discard"])?
     assert (twin / ".hidden/key").read_text()? == "secret\n"
+  }
+}
+
+test a_fork_of_more_than_the_most_entries_to_fsync_has_all_of_them {
+  tempdir dir {
+    let data = make(dir)?
+    fill(data, "mkdir d; i=0; while [ $i -lt 70 ]; do echo $i >d/$i; i=$((i + 1)); done; ln -s d/1 link")?
+    assert support.succeed(data, ["fork", "box", "--name", "twin"] + support.copy_flags(dir)?)? == "twin\n"
+    assert contents(workspace(data, "twin")?)? == contents(workspace(data, "box")?)?
+    assert copies.listing(workspace(data, "twin")?)?.len() == 73
+  }
+}
+
+proc entry_of(kind: Str, mode: Int) -> copies.Entry {
+  copies.Entry(path: Path("/x"), kind:, mode:, size: 0, inode: 1, modified_ns: 0, changed_ns: 0)
+}
+
+test links_and_fifos_are_fsynced_through_their_directory_only_where_trusted {
+  let own = [entry_of("dir", 0o755), entry_of("file", 0o644), entry_of("socket", 0o600)]
+  let links = own + [entry_of("symlink", 0o777), entry_of("fifo", 0o600)]
+  assert copies.can_fsync(own, links: false) and copies.can_fsync(own, links: true)
+  assert copies.can_fsync(links, links: true) and !copies.can_fsync(links, links: false)
+  assert !copies.can_fsync([entry_of("symlink", 0o777)], links: false) and !copies.can_fsync([entry_of("fifo", 0o600)], links: false)
+  assert !copies.can_fsync([entry_of("file", 0o200)], links: true) and !copies.can_fsync([entry_of("dir", 0o300)], links: true)
+  assert !copies.can_fsync([entry_of("block", 0o600)], links: true)
+}
+
+test fsync_writes_a_copy_with_a_dangling_link_and_a_fifo {
+  tempdir dir {
+    let root = dir / "from"
+    root.mkdir()?
+    (root / "file").write("x")?
+    fs.symlink(Path("/nowhere"), root / "dangling")?
+    fs.symlink(Path("file"), root / "link")?
+    fs.mkfifo(root / "pipe", 0o600)?
+    let entries = copies.listing(root)?
+    copies.copy(root, entries, dir / "to", true)?
+    copies.fsync(root, entries, dir / "to")?
+    copies.sync_filesystem(dir)?
+    assert (dir / "to" / "dangling").readlink()? == Path("/nowhere")
   }
 }
 
