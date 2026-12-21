@@ -11,6 +11,7 @@ Next: 29
 - **Recommendation:** Approved by the owner on 2026-12-21: give the same instance a new Alpine boot disk through IaC's cloud engine. The drill has shown that Google allows it, and nothing is deleted. Keep the Ubuntu boot disk, protected, until Alpine is fully qualified and rolling back by reattaching it has been shown; only then delete it. Then add the protected data disk, enroll Tailscale, close public SSH, delete cloud-init.yaml and delete the uploaded image. If the engine is not ready, OpenTofu remains the fallback, but it runs only on a Mac (gcloud is pinned for macOS), so move infra/terraform.tfstate back to the Mac for that operation.
 - **Fix with:** none
 - **Effort:** M
+- **Blocked by:** external: joshuarli/iac CE-2 needs one complete run of the instance drill (approved 2026-12-21)
 
 ### BOX-4 · P2 · Bring the host under IaC
 
@@ -64,7 +65,7 @@ Next: 29
 - **Area:** Core product / agents
 - **Where:** ~/usr tools/swarm; docs/swarm.md
 - **Problem:** usr's swarm and its attack test have run only on a Mac, with a copy of boxes adapted to the Mac's engine and a scripted model. Nothing has run on Linux, with unmodified boxes, or with a real model.
-- **Recommendation:** After BOX-27 or after joshuarli/ctrs#134 is fixed, run `sh tools/swarm/tests/test.sh attacks HOST` and one small real swarm against a container environment on the control host or Threadripper, watching the engine's memory.
+- **Recommendation:** Approved by the owner on 2026-12-21: real-model spend for this qualification, and deploying ctrs at or after e29b67a8 (bounded output) to Threadripper first. Deploy ctrs, then run `sh tools/swarm/tests/test.sh attacks HOST` and one six-lane real-model swarm against container environments on Threadripper, measuring wall time, the engine's memory and each lane's outcome.
 - **Fix with:** none
 - **Effort:** S
 
