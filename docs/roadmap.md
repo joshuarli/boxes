@@ -4,7 +4,13 @@ This is the single plan for this repository: all current and future work, and th
 
 ## Status
 
-**winding down** (2026-12-21). Nothing new starts.
+**paused 2026-12-21.** Resume on Threadripper, which is now the only cloud controller.
+- Last accepted: `main` at `6f1c1da`. `make check` is green on the Mac (110 passed, 3 skipped) and on Threadripper (113 passed).
+- Threadripper holds the only cloud state: IaC's engine state in `~/.local/state/iac/cloud/boxes` (an encrypted copy saved after every change to `~/iac-state/boxes`) and OpenTofu's `infra/terraform.tfstate`. The Mac's copies are retired. Nothing can change cloud resources until the owner signs in on Threadripper.
+- Lane A, next BOX-3: blocked on the owner approving deletion of the Ubuntu disk (the backup was verified: [runbook](../runbook/README.md)). The plan is to swap the boot disk on the same instance through IaC's engine and keep the old disk until rollback has been shown. It needs IaC CE-2's complete drill run and CE-5.
+- Lane B, next BOX-28: a six-lane real-model swarm on Threadripper. It needs the owner to approve model spend and deployment of ctrs `e29b67a8` (bounded output) to Threadripper.
+- Lane C: BOX-11. Parked branches: none.
+- First command: `cd ~/repos/boxes && git pull && TMPDIR=$HOME/.s/boxes make check`.
 
 Four lanes run in parallel. Nothing in lanes B, C or D waits for the control host or touches live infrastructure.
 
