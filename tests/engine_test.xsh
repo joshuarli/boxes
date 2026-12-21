@@ -7,8 +7,20 @@ proc git(argv: List[Str]) -> Result[Unit, Error] {
   Ok()
 }
 
+# The files of a data directory but its record, which SQLite folds its log into when the first command opens it after a crash.
 proc snapshot(directory: Path) -> Result[List[Str], Error] {
-  Ok(fs.walk(directory, gitignore: false, hidden: true)? |> map { |entry| if entry.kind == "file" { f"{entry.path} {hash.sha256(entry.path.read_bytes()?).hex()}" } else { entry.path.display() } } |> sort())
+  Ok(fs.walk(directory, gitignore: false, hidden: true)? |> where { |entry| !entry.path.name().starts_with("state.sqlite") } |> map { |entry| if entry.kind == "file" { f"{entry.path} {hash.sha256(entry.path.read_bytes()?).hex()}" } else { entry.path.display() } } |> sort())
+}
+
+# Every row of every table of the record.
+proc records(data: Path) -> Result[List[Any], Error] {
+  var all: List[Any] = []
+  with db = sqlite.open(data / "state.sqlite", mode: .ReadWrite)? {
+    for table in ["claims", "environments", "jobs", "operations", "snapshots"] {
+      all += [db.query(f"SELECT * FROM {table} ORDER BY 1")?.rows]
+    }
+  }?
+  Ok(all)
 }
 
 test an_environment_is_made_used_and_removed {
@@ -114,6 +126,72 @@ test a_command_waits_for_a_write_that_takes_longer_than_sqlite_does {
   }
 }
 
+test commands_finish_when_another_holds_the_record_for_longer_than_sqlite_waits {
+  tempdir dir {
+    let data = support.data_directory(dir)?
+    let _ = support.succeed(data, ["new", "gone", "--template", "native"])?
+    let _ = support.succeed(data, ["new", "used", "--template", "native"])?
+    let db = sqlite.open(data / "state.sqlite", mode: .ReadWrite)?
+    db.begin(mode: .Exclusive)
+    # Each starts with the name of its output file.
+    let commands = [
+      ["ls", "ls"], ["rm", "rm", "gone", "--discard"], ["exec", "exec", "used", "--", "true"],
+      ["new", "new", "fresh", "--template", "native"],
+    ]
+    for words in commands {
+      let name = words[0]
+      let argv = words[1..]
+      env ({BOXES_DATA: data}) {
+        run sh -c r"""(out=$1; shift; "$0" "$@" >"$out.part" 2>&1; echo $? >>"$out.part"; mv "$out.part" "$out") >/dev/null 2>&1 &""" (fs.cwd()? / "bin/boxes") (dir / name) @argv
+      }?
+    }
+    time.sleep(7500ms)?
+    db.rollback()
+    var failures: List[Str] = []
+    for words in commands {
+      let name = words[0]
+      support.appears(dir / name)?
+      let out = (dir / name).read_text()?
+      if out != "0\n" and !out.ends_with("\n0\n") { failures += [f"{name}: {out.trim()}"] }
+    }
+    assert failures == [], failures.join("; ")
+    assert support.succeed(data, ["ls"])? == "fresh  running  native\nused  running  native\n"
+  }
+}
+
+test a_command_commits_while_another_reads_for_longer_than_sqlite_waits {
+  tempdir dir {
+    let data = support.data_directory(dir)?
+    let _ = support.succeed(data, ["new", "used", "--template", "native"])?
+    let db = sqlite.open(data / "state.sqlite", mode: .ReadWrite)?
+    db.begin()
+    let _ = db.query("SELECT count(*) FROM environments")?
+    let out = dir / "out"
+    env ({BOXES_DATA: data}) {
+      run sh -c r"""("$0" new fresh --template native >"$1.part" 2>&1; echo $? >>"$1.part"; mv "$1.part" "$1") >/dev/null 2>&1 &""" (fs.cwd()? / "bin/boxes") $out
+    }?
+    time.sleep(7500ms)?
+    db.rollback()
+    support.appears(out)?
+    assert out.read_text()? == "0\n"
+    assert support.succeed(data, ["ls"])? == "fresh  running  native\nused  running  native\n"
+  }
+}
+
+test the_record_is_in_write_ahead_mode_with_full_syncing_and_leaves_no_log_behind {
+  tempdir dir {
+    let data = support.data_directory(dir)?
+    let _ = support.succeed(data, ["new", "box", "--template", "native"])?
+    let _ = support.succeed(data, ["ls"])?
+    assert support.names(data)? == [".boxes-data", "environments", "locks", "state.sqlite", "tmux"]
+    # A connection that boxes did not configure shows what a boxes command gets.
+    with db = sqlite.open(data / "state.sqlite", mode: .ReadWrite)? {
+      assert db.query("PRAGMA journal_mode")?.rows[0][0] == "wal"
+      assert db.query("PRAGMA synchronous")?.rows[0][0] == 2
+    }?
+  }
+}
+
 test rm_refuses_every_kind_of_unsaved_work {
   tempdir dir {
     let data = support.data_directory(dir)?
@@ -182,9 +260,10 @@ test reading_changes_nothing {
     let _ = support.succeed(data, ["new", "box", "--template", "native"])?
     support.killed_after("rm", data, "recorded")?
     let before = snapshot(data)?
+    let recorded = records(data)?
     let _ = support.succeed(data, ["ls", "--json"])?
     let _ = support.succeed(data, ["inspect", "box"])?
-    assert snapshot(data)? == before
+    assert snapshot(data)? == before and records(data)? == recorded
   }
 }
 

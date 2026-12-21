@@ -97,6 +97,7 @@ Each machine that holds environments has one data directory:
 
 ```text
 state.sqlite                  every record
+state.sqlite-wal  -shm        write-ahead log and its index, present while a command runs
 environments/ID/              workspace/, jobs/NUMBER/ with each job's log and status, and home/ for a container
 snapshots/ID/
 locks/  tmux/                 a lock per open operation, a socket per running job or session
@@ -109,6 +110,10 @@ Directories are named by ID. **The database row is what makes an environment exi
 If a data directory is configured explicitly, it must already exist and contain Boxes' marker file. Otherwise every command fails. That is how the control host detects that its data disk is not mounted, instead of creating workspaces on the boot disk.
 
 SQLite comes from XSH's standard `sqlite` module, which the pinned runtime already includes.
+
+**The record is in [write-ahead log mode](https://www.sqlite.org/wal.html).** A reader and the writer do not wait for each other, so a command that stalls in a commit, for example on a disk that stops for several seconds, does not make `ls` or `exec` fail with "database is locked", and a command that only reads cannot keep another from committing. Writers still take turns: a command that changes something waits up to 60 s for the earlier one. The first command that changes anything switches an older database, once, when no other command has it open. Commits stay durable: SQLite's default `synchronous` setting is `FULL`, which its [documentation](https://www.sqlite.org/pragma.html#pragma_synchronous) says "is atomic, consistent, isolated, and durable (ACID) in WAL mode", whereas `NORMAL` "might roll back following a power loss". Boxes keeps the default, and a test checks it. A power cut leaves a log that the next command to open the database replays.
+
+Copying the data directory while commands run is unsafe. While any command runs, a committed change can be only in `state.sqlite-wal`, and SQLite warns "If a database file is separated from its WAL file, then transactions that were previously committed to the database might be lost, or the database file might become corrupted". When no command runs, the last one to close its connection has folded the log into `state.sqlite` and deleted `state.sqlite-wal` and `state.sqlite-shm`, so `state.sqlite` alone is complete. A command killed with SIGKILL or a power cut leaves them behind, and then all three files must be copied together. A snapshot of the whole disk is a safe copy, because it looks like a power cut. The `-shm` file is shared memory, so every command has to run on the same machine, as it does: `--host` runs the command there. Copying a workspace with `fork` or `snapshot` never touches these files. `ls` and `inspect` change no record and no file but `state.sqlite`: the two extra files exist only while the command runs, and the first command after a crash folds a leftover log into `state.sqlite`. No file lock of `locks/` is involved, because SQLite locks only `state.sqlite` and `state.sqlite-shm`.
 
 ## Operations
 
@@ -203,7 +208,7 @@ Steps 1 to 3 need no Google Cloud resource. Step 1 was accepted on these tests:
 - two simultaneous `new` commands with one name produce one environment;
 - `rm` refuses uncommitted, unpushed and stashed work;
 - a template that requires `vm` fails on a host without that backend;
-- `ls` and `inspect` leave the data directory unchanged.
+- `ls` and `inspect` leave the records and every file but `state.sqlite` unchanged.
 
 ## Alternatives considered
 

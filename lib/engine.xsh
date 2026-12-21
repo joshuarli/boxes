@@ -174,8 +174,27 @@ proc begin(db: SqliteDb) -> Result[Unit, Error] {
   Ok()
 }
 
+# In write-ahead log mode a reader and the writer do not wait for each other, so a command that is slowed in a commit does
+# not make the others fail. SQLite keeps the mode in the file, but only a connection that is alone can change it.
+proc use_wal(db: SqliteDb) -> Result[Unit, Error] {
+  let deadline = time.now() + RECORD_LIMIT_MS
+  while true {
+    match db.query("PRAGMA journal_mode = WAL") {
+      Err(.Busy {..}) => {}
+      Err(other) => { return Err(other) }
+      Ok(result) => {
+        if text_cell(result.rows[0][0])? == "wal" { return Ok() }
+        time.sleep(50ms)?
+      }
+    }
+    if time.now() >= deadline { return Err(LifecycleError.Refused("another command keeps the state database from switching to write-ahead logging; try again when it ends")) }
+  }
+  Ok()
+}
+
 # Only an upgrade needs the write lock, for which every other command would wait.
 proc upgrade(db: SqliteDb) -> Result[Unit, Error] {
+  use_wal(db)?
   if schema_version(db)? == MIGRATIONS.len() { return Ok() }
   begin(db)?
   migrate(db)?
