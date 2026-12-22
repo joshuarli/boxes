@@ -5,9 +5,10 @@ This is the single plan for this repository: all current and future work, and th
 ## Status
 
 **resumed 2026-12-22.** The owner wants the control host doing real XSH work, not only running. Threadripper is the only cloud controller.
-- Last accepted: `main` at `6f1c1da`. `make check` is green on the Mac (110 passed, 3 skipped) and on Threadripper (113 passed).
-- Threadripper holds the only cloud state: IaC's engine state in `~/.local/state/iac/cloud/boxes` (an encrypted copy saved after every change to `~/iac-state/boxes`) and OpenTofu's `infra/terraform.tfstate`. The Mac's copies are retired. Threadripper has the Google sign-ins and `~/.ssh/boxes`; a read-only plan of the real state there shows nothing to change. OpenTofu cannot run there, because gcloud is pinned for macOS only. Using it as the fallback for BOX-3 means moving `infra/terraform.tfstate` back to the Mac for that one operation.
-- Lane A, next BOX-3, approved: swap the boot disk on the same instance through IaC's engine. Delete the Ubuntu disk only once Alpine is qualified and a rollback by reattaching it has been shown. IaC's drill and account adoption are done; it waits for the engine to accept boxes' resource names, then runs as CE-5. Afterwards the host is enrolled in IaC and Tailscale, public SSH is closed, and one small XSH project is worked on there, with memory, CPU, disk, traffic and finished tasks measured before a second lane is considered.
+- Last accepted: `main` at `88893d5`. `make check` is green on Threadripper (119 passed).
+- Threadripper holds the only cloud state, in `~/.local/state/iac/cloud/boxes`, with an encrypted copy after every change in `~/iac-state/boxes`. OpenTofu is gone from this repository; its last state is kept in `~/backups/boxes-opentofu/` on Threadripper.
+- Lane A: the control host has run our Alpine image since 2026-12-22, with a separate data disk. Rolling back to Ubuntu and forward again was shown the same day. The first real change was tested and committed there: IaC's `16a5d35`. A hard reset during a job was also shown: both disks recovered, the job was reported as `lost`, and its commit and worktree were intact. What the host is good for is in [What the control host can do](architecture.md#what-the-control-host-can-do).
+- Lane A, next: BOX-4. It waits for the owner to approve the host in Tailscale (`doas tailscale up --ssh --hostname=boxes` on the host prints the link). Then: enroll it in IaC, close public SSH, and delete the Ubuntu disk (BOX-3).
 - Lane B, next BOX-28, approved together with its model spend: first deploy ctrs at or after `e29b67a8` (bounded output) to Threadripper, then run a six-lane real-model swarm there and measure it.
 - Lane C: BOX-11. Parked branch: `experiment/cloud-read`, the 2026-12-19 cloud read experiment, which IaC's engine (CE-1) superseded. It is kept for reference only; delete it once nobody needs it.
 - First command: `cd ~/repos/boxes && git pull && TMPDIR=$HOME/.s/boxes make check`.
@@ -21,7 +22,7 @@ Four lanes run in parallel. Nothing in lanes B, C or D waits for the control hos
 | C Fleet compliance | Fleet policy and CI check every change | BOX-11 | |
 | D Compute research | Evidence for choosing a VM backend. Storage is [measured](rfc/BOX-5-lifecycle.md#snapshots-and-forks) | Waits for the fleet's microVM comparison | VM backend |
 
-OpenTofu and `gcloud` leave once IaC's own engine changes the resources in `infra/`; that work is the cloud engine campaign in [IaC's roadmap](https://github.com/joshuarli/iac/blob/master/docs/roadmap.md#campaign-cloud-engine). Until then, do not improve how either of them is installed.
+`gcloud` leaves once the owner has signed in through IaC itself; that work is the cloud engine campaign in [IaC's roadmap](https://github.com/joshuarli/iac/blob/master/docs/roadmap.md#campaign-cloud-engine). Until then, do not improve how it is installed.
 
 ## Milestones
 

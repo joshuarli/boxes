@@ -3,25 +3,25 @@ Next: 30
 
 # TODO
 
-### BOX-3 · P2 · Replace the Ubuntu VM with the Alpine image
+### BOX-3 · P2 · Delete the former Ubuntu boot disk
 
 - **Area:** Infrastructure
-- **Where:** infra/main.tf; infra/cloud-init.yaml; runbook/README.md
-- **Problem:** Moving to the new image replaces the instance or its boot disk, and the 30 GB Ubuntu boot disk then goes. prevent_destroy blocks that until it is lifted on purpose. The disk's contents were backed up and restored elsewhere on 2026-12-21 (runbook: The Ubuntu disk's backup); it held almost nothing of its own. IaC's complete instance drill passed on 2026-12-21 and the service account was adopted on 2026-12-22, so neither blocks this any more.
-- **Recommendation:** Approved by the owner on 2026-12-21: give the same instance a new Alpine boot disk through IaC's cloud engine. The drill has shown that Google allows it, and nothing is deleted. Keep the Ubuntu boot disk, protected, until Alpine is fully qualified and rolling back by reattaching it has been shown; only then delete it. Then add the protected data disk, enroll Tailscale, close public SSH, delete cloud-init.yaml and delete the uploaded image. If the engine is not ready, OpenTofu remains the fallback, but it runs only on a Mac (gcloud is pinned for macOS), so move infra/terraform.tfstate back to the Mac for that operation.
-- **Fix with:** none
-- **Effort:** M
-- **Blocked by:** external: joshuarli/iac must let its engine change boxes' resources by exact name; today it refuses any name that does not start with iac-trial-
+- **Where:** IaC `inventory/cloud/boxes.toml`; runbook/README.md
+- **Problem:** The control host runs from its Alpine disk, and rolling back to Ubuntu has been shown, but the 30 GB Ubuntu disk still exists. With it the disks exceed Google's free 30 GB, at about $1.20 a month. The instance's metadata also still holds the Ubuntu cloud-init data.
+- **Recommendation:** Once Tailscale access works after a reboot, delete the disk through IaC's engine: lift its protection in one plan, then remove it from the declaration. Remove the unused metadata in the same change. The disk's contents are backed up (runbook: The Ubuntu disk's backup).
+- **Fix with:** BOX-4
+- **Effort:** S
+- **Blocked by:** external: the owner approves the host in Tailscale
 
 ### BOX-4 · P2 · Bring the host under IaC
 
 - **Area:** Infrastructure / ownership
-- **Where:** infra/; ~/repos/iac inventory/hosts.toml
-- **Problem:** IaC does not list the host, so its observation, deployment, rollback and backup do not cover it. IaC manages only OpenRC hosts today.
-- **Recommendation:** After the host runs Alpine, add it to the IaC inventory, observe it and prove one deployment and rollback. Decide there whether infra/ moves.
+- **Where:** IaC `inventory/hosts.toml`, `inventory/scopes.toml`, `inventory/cloud/boxes.toml`
+- **Problem:** IaC does not list the host, so its observation, deployment and rollback do not cover it, and SSH is still open to the internet.
+- **Recommendation:** Enroll the host in `inventory/hosts.toml` with `cloud = "boxes"`, observe it, and prove one deployment and rollback. Remove the public SSH firewall rule once SSH over Tailscale has survived a reboot.
 - **Fix with:** none
 - **Effort:** M
-- **Blocked by:** BOX-3
+- **Blocked by:** external: the owner approves the host in Tailscale
 
 ### BOX-10 · P3 · Turn Secure Boot back on
 

@@ -56,7 +56,7 @@ touch /var/lib/boxes/.boxes-data
 
 ## The Ubuntu disk's backup
 
-BOX-3 replaces the Ubuntu boot disk, so its contents were backed up on 2026-12-21, following the [image design](../docs/rfc/BOX-1-alpine-image.md).
+BOX-3 deletes the Ubuntu boot disk, so its contents were backed up on 2026-12-21, following the [image design](../docs/rfc/BOX-1-alpine-image.md).
 
 The disk held almost nothing of its own:
 

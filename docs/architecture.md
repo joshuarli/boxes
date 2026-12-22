@@ -32,6 +32,23 @@ That is why the host runs an [image built elsewhere](rfc/BOX-1-alpine-image.md) 
 
 IaC's cloud engine owns the Google Cloud resources of boxes. Its state, changes and backups are described in [cloud-engine.md](https://github.com/joshuarli/iac/blob/master/docs/cloud-engine.md).
 
+## What the control host can do
+
+Measured on 2026-12-22 on the `e2-micro` (2 shared vCPUs, 963 MB of memory), with IaC as the workload.
+
+| | Measured |
+| --- | --- |
+| Memory in use when idle | 144 MB |
+| Type check of 105 XSH files, first run | 88 s |
+| The 87 tests affected by one change | 2.7 s |
+| Full suite of 684 tests | Not usable: 134 tests in 5 minutes, then one test passed its 2-minute limit. Threadripper runs all of it in under 5 minutes |
+| Least memory still available during the suite | 325 MB; swap unused |
+| CPU time received under constant load | About a seventh of one core |
+
+CPU is the limit, not memory or disk. Short bursts run at full speed, then Google throttles the instance. So the host takes one lightweight lane: editing, affected tests, commits, and jobs that mostly wait. Full suites and builds run on Threadripper. A second lane that needs CPU is not justified; one that mostly waits would fit in memory.
+
+The host has only IPv6, and GitHub does not serve IPv6. Repositories and pinned tools are pushed to it from Threadripper and fetched back from there. `/dev/shm` is mounted `noexec`, so tests need `TMPDIR` on disk.
+
 ## Budgets
 
 | Budget | Target | Measured |
