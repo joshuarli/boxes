@@ -161,6 +161,7 @@ proc require(remote: Remote, what: Str, command: Str, limit: Duration = 60s) -> 
 }
 
 proc check_boot(remote: Remote) -> Result[Unit, Error] {
+  require(remote, "the host is named boxes", "test \"$(cat /etc/hostname)\" = boxes && test \"$(hostname)\" = boxes && awk '$1 == \"127.0.0.1\" { for (i = 2; i <= NF; i++) { if ($i == \"boxes\") found = 1; if ($i == \"alpine\") old = 1 } } END { exit !(found && !old) }' /etc/hosts")?
   require(remote, "memory", "awk '$1 == \"MemTotal:\" { print $2 \" KiB\"; exit $2 > 1048576 }' /proc/meminfo")?
   require(remote, "no service crashed or is stopped", "! rc-status --all | grep -E 'crashed|stopped' | grep -v -E '^ *(savecache|killprocs|mount-ro) '")?
   require(remote, "no filesystem was repaired", "log=$(doas dmesg); ! echo \"$log\" | grep -i -E 'xfs.*(recovery|corrupt|error)'")?

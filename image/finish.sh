@@ -75,6 +75,10 @@ SERVICE
 chmod 755 /etc/init.d/grow-root
 rc-update --quiet add grow-root boot
 
+printf 'boxes\n' > /etc/hostname
+sed -i -e '/^127\.0\.0\.1[[:space:]]/d' /etc/hosts
+printf '127.0.0.1 localhost.localdomain localhost boxes\n' >> /etc/hosts
+
 mkdir -p /var/lib/boxes
 chattr +i /var/lib/boxes
 printf 'LABEL=boxes-data\t/var/lib/boxes\txfs\tnofail,noatime\t0 0\n' >> /etc/fstab

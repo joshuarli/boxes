@@ -13,7 +13,7 @@ make setup
 bin/boxes doctor
 ```
 
-`make setup` downloads every other tool through [Buildlib](https://github.com/laputa-systems/buildlib), checks each against the committed locks, caches it by digest and links it into `.tools/bin`. It installs nothing system-wide and a repeat run uses no network. `gcloud` is pinned for macOS only, so infrastructure is administered from a Mac.
+`make setup` downloads every other tool through [Buildlib](https://github.com/laputa-systems/buildlib), checks each against the committed locks, caches it by digest and links it into `.tools/bin`. It installs nothing system-wide and a repeat run uses no network. `gcloud` is pinned for macOS only; the [runbook](runbook/README.md#sign-in-to-google-cloud) says why and when it goes.
 
 ## Use
 
@@ -75,5 +75,5 @@ Environments live in `~/.local/share/boxes` on the machine that runs them. Set `
 - [Charter](docs/charter.md): what boxes owns and refuses
 - [Architecture](docs/architecture.md): parts, owners and budgets
 - [Roadmap](docs/roadmap.md): parallel lanes, milestones and status
-- [Runbook](runbook/README.md): signing in, adopting the live VM, costs and recovery
+- [Runbook](runbook/README.md): signing in, changing resources, reaching the VM, costs and recovery
 - [Development](docs/development.md): checks and commands for changing this repository

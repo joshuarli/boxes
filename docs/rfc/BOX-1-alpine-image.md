@@ -48,13 +48,13 @@ The same lock gives the same packages. It does not promise a byte-identical disk
 
 ### Access
 
-The image authorizes the public key in `infra/boxes.pub`. After first boot, connect over public IPv6, run `doas tailscale up --ssh`, then close public SSH with `allow_public_ssh = false`. No Tailscale key is stored in the image, in instance metadata or in OpenTofu state.
+The image authorizes the public key in `image/boxes.pub`. After first boot, connect over public IPv6, run `doas tailscale up --ssh`, then close public SSH. No Tailscale key is stored in the image, in instance metadata or in the cloud engine's state.
 
 ### Disks
 
 Split the 30 GB free allowance into a 10 GB boot disk, replaced with each image, and a 20 GB data disk that is kept.
 
-- **The data disk cannot be deleted by a plan.** It is its own OpenTofu resource with `prevent_destroy`, and it is attached, not created, by the instance.
+- **The data disk cannot be deleted by a plan.** It is its own protected disk in IaC, and it is attached, not created, by the instance.
 - **A missing data disk stops Boxes.** The data directory must contain Boxes' marker file, as the [lifecycle design](BOX-5-lifecycle.md#where-state-lives) requires. The empty mount point on the boot disk is also made immutable, so nothing can write there by mistake.
 
 ### Secure Boot

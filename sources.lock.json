@@ -56,36 +56,6 @@
       "program": "xsht"
     },
     {
-      "name": "tofu-aarch64-apple-darwin",
-      "version": "1.13.12",
-      "url": "https://github.com/opentofu/opentofu/releases/download/v1.13.12/tofu_1.13.12_darwin_arm64.tar.gz",
-      "size": 33004270,
-      "sha256": "12f61c1179823f2026f62c98c47bbb1a877e6a0b31a895adb864ede393dab655",
-      "target": "aarch64-apple-darwin",
-      "program": "tofu",
-      "member": "tofu"
-    },
-    {
-      "name": "tofu-aarch64-unknown-linux-musl",
-      "version": "1.13.12",
-      "url": "https://github.com/opentofu/opentofu/releases/download/v1.13.12/tofu_1.13.12_linux_arm64.tar.gz",
-      "size": 31354605,
-      "sha256": "527353c62e14b9204064511e0b41edf01891e920f4ae916bf729513ac850ddc1",
-      "target": "aarch64-unknown-linux-musl",
-      "program": "tofu",
-      "member": "tofu"
-    },
-    {
-      "name": "tofu-x86_64-unknown-linux-musl",
-      "version": "1.13.12",
-      "url": "https://github.com/opentofu/opentofu/releases/download/v1.13.12/tofu_1.13.12_linux_amd64.tar.gz",
-      "size": 35172153,
-      "sha256": "febcebe26ebe2929634b30af516666aa37ca41a96d327c05282180e3f135eaa7",
-      "target": "x86_64-unknown-linux-musl",
-      "program": "tofu",
-      "member": "tofu"
-    },
-    {
       "name": "tmux-aarch64-apple-darwin",
       "version": "3.8a",
       "url": "https://github.com/tmux/tmux-builds/releases/download/v3.8a/tmux-3.8a-macos-arm64.tar.gz",

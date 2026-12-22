@@ -26,7 +26,7 @@ Next: 30
 ### BOX-10 · P3 · Turn Secure Boot back on
 
 - **Area:** Infrastructure / security
-- **Where:** infra/main.tf; docs/rfc/BOX-1-alpine-image.md
+- **Where:** IaC `inventory/cloud/boxes.toml`; docs/rfc/BOX-1-alpine-image.md
 - **Problem:** The first Alpine image may need Secure Boot off, because its boot loader is not signed by a key Google's firmware trusts.
 - **Recommendation:** Sign the boot loader and kernel with our own key, enroll that key when the Google Cloud image is created, and qualify a roll with Secure Boot on. Close this unused if the first image boots with it on.
 - **Fix with:** none

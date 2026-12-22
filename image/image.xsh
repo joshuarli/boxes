@@ -37,7 +37,7 @@ proc checkout_usr(here: Places) -> Result[Unit, Error] {
 
 proc build_disk(here: Places, work: Path, argv: List[Str]) -> Result[Unit, Error] {
   let finish = work / "finish"
-  finish.write(disk_archive.finishing_script((here.root / "image/finish.sh").read_text()?, (here.root / "infra/boxes.pub").read_text()?)?)?
+  finish.write(disk_archive.finishing_script((here.root / "image/finish.sh").read_text()?, (here.root / "image/boxes.pub").read_text()?)?)?
   run sh (here.usr / "host/alpine/disk.sh") @argv --lock (here.lock) --store (here.store) --finish $finish --work $work
   Ok()
 }
@@ -59,7 +59,7 @@ proc share(here: Places, work: Path) -> Result[Path, Error] {
   let shared = work / "shared"
   shared.mkdir()?
   let vm = here.usr / "host/alpine/vm"
-  for source in [here.root / "infra/boxes.pub", here.root / ".tools/bin/xsh", vm / "seal.xsh", vm / "sealed.xsh"] {
+  for source in [here.root / "image/boxes.pub", here.root / ".tools/bin/xsh", vm / "seal.xsh", vm / "sealed.xsh"] {
     source.resolve()?.copy(to: shared / source.name())?
   }
   Ok(shared)

@@ -6,7 +6,7 @@ Boxes gives one person durable remote development environments that cost nothing
 
 - Development environments and their lifecycle: create, list, run, attach, save, copy, stop, start, remove.
 - The `boxes` command, for people and for agents.
-- The control host's image and its Google Cloud resources, until IaC takes over the host.
+- The control host's image, until IaC takes over the host. Google Cloud resources are owned by IaC.
 - Small, bounded XSH work on the control host, such as ports, fixtures and maintenance (owner, 2026-12-22). Compilers, large builds and performance measurements stay on Threadripper, and running the host comes first.
 
 ## Refuses

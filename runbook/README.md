@@ -6,42 +6,53 @@
 make infra-login
 ```
 
-This signs in as `joshua.r.li.98@gmail.com` in `~/.config/gcloud-boxes`, a configuration separate from the default one. Every infrastructure command names that account explicitly. The project, `default-512823`, is set in `infra/variables.tf`. OpenTofu receives a short-lived access token through its environment; no application-default credentials are needed.
+This signs in as `joshua.r.li.98@gmail.com` in `~/.config/gcloud-boxes`. That configuration is separate from the default one. The project is `default-512823`.
 
-## Preview and apply changes
+`gcloud` and its pinned Python stay until IaC's own sign-in acts as `iac-engine` (iac [roadmap](https://github.com/joshuarli/iac/blob/master/docs/roadmap.md#campaign-cloud-engine), campaign cloud engine); until then IaC takes its short-lived token from `gcloud` on a Mac.
+
+## Change the Google Cloud resources
+
+IaC owns the resources of boxes in `inventory/cloud/boxes.toml` since 2026-12-22. Change them from the IaC checkout with its cloud engine. Its [cloud-engine.md](https://github.com/joshuarli/iac/blob/master/docs/cloud-engine.md) describes the commands, the state and its backups.
+
+For example, this plan changes nothing:
 
 ```sh
-make infra-plan
-make infra-apply
+sh bootstrap/pinned xsh tools/cloud.xsh -- plan inventory/cloud/boxes.toml ~/.local/state/iac/cloud/boxes
 ```
 
-`infra-plan` changes nothing in Google Cloud. It saves the plan it shows in `infra/reviewed.tfplan`. `infra-apply` shows that saved plan again, waits for you to type `yes`, and carries out exactly that plan. OpenTofu refuses it if the state has changed since; then plan again. The saved plan can contain private details and stays out of Git. Read it before you agree: a plan that destroys or replaces `google_compute_instance.boxes` would delete the boot disk, and OpenTofu refuses it because of `prevent_destroy`.
-
-## Recover a lost state file
-
-The state file, `infra/terraform.tfstate`, is kept only on the machine that last applied, and stays out of Git. Since 2026-12-21 that is Threadripper, which holds the cloud engine's state too. It was first written on 2026-12-19 by importing the running VM. If it is lost, `infra/imports.tf` imports the resources again. With no state, that first plan read:
-
-```text
-Plan: 5 to import, 0 to add, 1 to change, 0 to destroy.
-```
-
-The one change recorded labels. If a recovery plan adds or destroys anything, stop. Otherwise run `make infra-apply`, then check that a second plan reports no changes.
+The state is in `~/.local/state/iac/cloud/boxes` on Threadripper. An encrypted copy is saved in `~/iac-state/boxes` after every change.
 
 ## Reach the VM
 
-The VM accepts the private half of `infra/boxes.pub` as user `ubuntu`, over public IPv6, from a network that has IPv6. That key is `~/.ssh/boxes`, made on 2026-12-19 on Joshua's Mac to replace one whose private half was lost. It has no passphrase and no other copy.
-
 ```sh
-ssh -F none -i ~/.ssh/boxes ubuntu@2600:1900:4040:16d::
+ssh -i ~/.ssh/boxes josh@2600:1900:4040:16d::
 ```
 
-From a network without IPv6, go through a machine that has it. The key stays on the Mac:
+The key is the private half of `image/boxes.pub`. It has no passphrase. The VM accepts it over public IPv6. From a network without IPv6, go through a machine that has it.
+
+## First steps after a new data disk
+
+The empty mount point `/var/lib/boxes` on the boot disk is immutable, so nothing can be written there by mistake. The data disk is found by its label, `boxes-data`.
+
+Format the disk only if it is blank:
 
 ```sh
-ssh -F none -i ~/.ssh/boxes -o 'ProxyCommand=ssh -W [%h]:%p threadripper' ubuntu@2600:1900:4040:16d::
+doas blkid /dev/disk/by-id/google-boxes-data
 ```
 
-The VM accepts a changed key only after `make infra-apply`. If the private key is lost, put a new public key in `infra/boxes.pub` and apply. Google Cloud delivers it through instance metadata without a restart, provided the VM's guest agent is running.
+If that prints nothing, the disk is blank:
+
+```sh
+doas mkfs.xfs -L boxes-data /dev/disk/by-id/google-boxes-data
+```
+
+Then mount it, give it to `josh` and add the marker file:
+
+```sh
+doas mount /var/lib/boxes
+doas chown josh:josh /var/lib/boxes
+touch /var/lib/boxes/.boxes-data
+```
 
 ## The Ubuntu disk's backup
 
@@ -72,12 +83,11 @@ There is one copy, so the disk itself stays until the owner approves deleting it
 
 ## Costs
 
-The resources fit Google's Always Free allowance: one `e2-micro` in an eligible US region, 30 GB of standard disk and 1 GB of outbound traffic a month. That is not a billing guarantee. A public IPv4 address, snapshots, extra disks, stored images and further traffic can all cost money. Set a budget alert; it warns but does not cap spending.
+The resources fit Google's Always Free allowance: one `e2-micro` in an eligible US region, 30 GB of standard disk and 1 GB of outbound traffic a month. That is not a billing guarantee. While the Ubuntu boot disk is kept, the disks exceed the allowance and can cost up to $1.23 a month more. A public IPv4 address, snapshots, extra disks, stored images and further traffic can all cost money. Set a budget alert; it warns but does not cap spending.
 
 ## Update a pinned tool
 
 - **Buildlib and its XSH runtime:** copy `bootstrap/buildlib-tasks` from the Buildlib commit and take the lock rows from that commit's release notes. Update the `xsh` and `xsht` entries in `sources.lock.json` to the same XSH revision; a test compares them.
 - **Other upstream tools:** change the version, URL, size and SHA-256 in `sources.lock.json`. Take the digest from the publisher where one is published.
-- **The Google provider:** run `.tools/bin/tofu -chdir=infra providers lock -platform=darwin_arm64 -platform=linux_amd64 -platform=linux_arm64`.
 
 Then run `make setup check`.

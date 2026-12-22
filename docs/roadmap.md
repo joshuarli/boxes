@@ -27,7 +27,7 @@ OpenTofu and `gcloud` leave once IaC's own engine changes the resources in `infr
 
 | Milestone | Done when |
 | --- | --- |
-| Foundations | Done: pinned toolchain, one command, offline tests, live infrastructure under OpenTofu |
+| Foundations | Done: pinned toolchain, one command, offline tests, live infrastructure under IaC |
 | Local core | Done: an environment survives every injected interruption, on Linux and macOS |
 | Own host | The control host runs our image, and a second image has been rolled without losing the data disk |
 | Remote core | The same commands work on the control host, and a dropped connection loses nothing |
