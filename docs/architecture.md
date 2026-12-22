@@ -24,13 +24,13 @@ That is why the host runs an [image built elsewhere](rfc/BOX-1-alpine-image.md) 
 | Alpine packages, services, tuning and dotfiles | `usr`, `host/alpine` |
 | Agent configuration, skills and execution | `usr` |
 | Host inventory, deployment, rollback, backup | IaC, once it supports this host |
-| Google Cloud resources | OpenTofu, in `infra/` |
+| Google Cloud resources | IaC, in `inventory/cloud/boxes.toml` |
 | Starting, supervising and stopping virtual machines | The fleet's shared VM tooling, starting with Buildlib's `vm.xsh` |
 | Environments and sessions | Boxes |
 
 ## Infrastructure state
 
-`infra/imports.tf` names every live resource, so the OpenTofu state file is a cache: with a missing state file, the next plan imports the resources instead of creating duplicates. `prevent_destroy` makes OpenTofu refuse any plan that would replace the instance.
+IaC's cloud engine owns the Google Cloud resources of boxes. Its state, changes and backups are described in [cloud-engine.md](https://github.com/joshuarli/iac/blob/master/docs/cloud-engine.md).
 
 ## Budgets
 
