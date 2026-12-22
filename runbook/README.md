@@ -25,10 +25,16 @@ The state is in `~/.local/state/iac/cloud/boxes` on Threadripper. An encrypted c
 ## Reach the VM
 
 ```sh
-ssh -i ~/.ssh/boxes josh@2600:1900:4040:16d::
+ssh josh@boxes
 ```
 
-The key is the private half of `image/boxes.pub`. It has no passphrase. The VM accepts it over public IPv6. From a network without IPv6, go through a machine that has it.
+The VM is reached over Tailscale only; nothing is open to the internet. A new or renamed node must also be signed for Tailnet Lock: `tailscale lock` on the VM prints the command, which runs on Threadripper. The node's Tailscale key expires on 2027-06-20 unless expiry is turned off for it in the Tailscale admin console.
+
+If Tailscale no longer reaches the VM, open SSH to the internet for as long as the repair takes. In IaC's `inventory/cloud/boxes.toml`, put back the `boxes-ssh` firewall rule and the instance's `boxes-ssh` tag as they were at IaC commit `45cc24b`, then plan and apply. The VM still accepts the private half of `image/boxes.pub` (`~/.ssh/boxes` on Threadripper) at its public address:
+
+```sh
+ssh -i ~/.ssh/boxes josh@2600:1900:4040:16d::
+```
 
 ## First steps after a new data disk
 
@@ -56,7 +62,7 @@ touch /var/lib/boxes/.boxes-data
 
 ## The Ubuntu disk's backup
 
-BOX-3 deletes the Ubuntu boot disk, so its contents were backed up on 2026-12-21, following the [image design](../docs/rfc/BOX-1-alpine-image.md).
+The Ubuntu boot disk was deleted on 2026-12-22. Its contents were backed up on 2026-12-21, following the [image design](../docs/rfc/BOX-1-alpine-image.md).
 
 The disk held almost nothing of its own:
 
@@ -83,7 +89,7 @@ There is one copy, so the disk itself stays until the owner approves deleting it
 
 ## Costs
 
-The resources fit Google's Always Free allowance: one `e2-micro` in an eligible US region, 30 GB of standard disk and 1 GB of outbound traffic a month. That is not a billing guarantee. While the Ubuntu boot disk is kept, the disks exceed the allowance and can cost up to $1.23 a month more. A public IPv4 address, snapshots, extra disks, stored images and further traffic can all cost money. Set a budget alert; it warns but does not cap spending.
+The resources fit Google's Always Free allowance: one `e2-micro` in an eligible US region, 30 GB of standard disk and 1 GB of outbound traffic a month. That is not a billing guarantee. The disks use all 30 GB of it. A public IPv4 address, snapshots, extra disks, stored images and further traffic can all cost money. Set a budget alert; it warns but does not cap spending.
 
 ## Update a pinned tool
 

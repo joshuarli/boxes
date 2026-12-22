@@ -3,26 +3,6 @@ Next: 30
 
 # TODO
 
-### BOX-3 · P2 · Delete the former Ubuntu boot disk
-
-- **Area:** Infrastructure
-- **Where:** IaC `inventory/cloud/boxes.toml`; runbook/README.md
-- **Problem:** The control host runs from its Alpine disk, and rolling back to Ubuntu has been shown, but the 30 GB Ubuntu disk still exists. With it the disks exceed Google's free 30 GB, at about $1.20 a month. The instance's metadata also still holds the Ubuntu cloud-init data.
-- **Recommendation:** Once Tailscale access works after a reboot, delete the disk through IaC's engine: lift its protection in one plan, then remove it from the declaration. Remove the unused metadata in the same change. The disk's contents are backed up (runbook: The Ubuntu disk's backup).
-- **Fix with:** BOX-4
-- **Effort:** S
-- **Blocked by:** external: the owner approves the host in Tailscale
-
-### BOX-4 · P2 · Bring the host under IaC
-
-- **Area:** Infrastructure / ownership
-- **Where:** IaC `inventory/hosts.toml`, `inventory/scopes.toml`, `inventory/cloud/boxes.toml`
-- **Problem:** IaC does not list the host, so its observation, deployment and rollback do not cover it, and SSH is still open to the internet.
-- **Recommendation:** Enroll the host in `inventory/hosts.toml` with `cloud = "boxes"`, observe it, and prove one deployment and rollback. Remove the public SSH firewall rule once SSH over Tailscale has survived a reboot.
-- **Fix with:** none
-- **Effort:** M
-- **Blocked by:** external: the owner approves the host in Tailscale
-
 ### BOX-10 · P3 · Turn Secure Boot back on
 
 - **Area:** Infrastructure / security
@@ -31,7 +11,7 @@ Next: 30
 - **Recommendation:** Sign the boot loader and kernel with our own key, enroll that key when the Google Cloud image is created, and qualify a roll with Secure Boot on. Close this unused if the first image boots with it on.
 - **Fix with:** none
 - **Effort:** M
-- **Blocked by:** BOX-3
+- **Blocked by:** none
 
 ### BOX-11 · P3 · Move the toolchain installer into Buildlib
 
