@@ -6,7 +6,7 @@ This is the single plan for this repository: all current and future work, and th
 
 **resumed 2026-12-22.** The owner wants the control host doing real XSH work, not only running. Threadripper is the only cloud controller.
 - Last accepted: `main` at `88893d5`. `make check` is green on Threadripper (119 passed).
-- Threadripper holds the only cloud state, in `~/.local/state/iac/cloud/boxes`, with an encrypted copy after every change in `~/iac-state/boxes`. OpenTofu is gone from this repository; its last state is kept in `~/backups/boxes-opentofu/` on Threadripper.
+- Threadripper holds the only cloud state, in `~/.local/state/iac/cloud/boxes`, with an encrypted copy after every change on m1-max, in `~/iac-state/boxes`. OpenTofu is gone from this repository; its last state is kept in `~/backups/boxes-opentofu/` on Threadripper.
 - Lane A: the control host has run our Alpine image since 2026-12-22, with a separate data disk. Rolling back to Ubuntu and forward again was shown the same day. The first real change was tested and committed there: IaC's `16a5d35`. A hard reset during a job was also shown: both disks recovered, the job was reported as `lost`, and its commit and worktree were intact. What the host is good for is in [What the control host can do](architecture.md#what-the-control-host-can-do).
 - Lane A: BOX-3 and BOX-4 are done (2026-12-22). The Ubuntu disk is deleted, the host is in IaC's inventory, and it is reached over Tailscale only; access came back by itself after two reboots. Next: use the host for real light work through `boxes --host josh@boxes`. BOX-10 waits until Secure Boot matters.
 - Lane B, next BOX-28, approved together with its model spend: first deploy ctrs at or after `e29b67a8` (bounded output) to Threadripper, then run a six-lane real-model swarm there and measure it.
@@ -39,6 +39,7 @@ Four lanes run in parallel. Nothing in lanes B, C or D waits for the control hos
 ## Later, or not at all
 
 - **Depends on a backend:** suspending idle environments and waking them.
+- **After the Laputa Developer environment is in daily use:** moving an environment to another host. Start with its files (`workspace/` and `home/`), not a machine's memory. An environment may start elsewhere only from a complete, verified copy, and only after the first host has given it up. `fork` stays separate and makes a new identity.
 - **Evaluate through fleet infrastructure:** giving environments credentials through a proxy instead of copying them.
 - **Deferred:** public HTTPS access, shared network volumes.
 - **Not needed yet:** MCP, an HTTP API, SDKs.
