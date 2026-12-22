@@ -4,10 +4,10 @@ This is the single plan for this repository: all current and future work, and th
 
 ## Status
 
-**paused 2026-12-21.** Resume on Threadripper, which is now the only cloud controller.
+**resumed 2026-12-22.** The owner wants the control host doing real XSH work, not only running. Threadripper is the only cloud controller.
 - Last accepted: `main` at `6f1c1da`. `make check` is green on the Mac (110 passed, 3 skipped) and on Threadripper (113 passed).
 - Threadripper holds the only cloud state: IaC's engine state in `~/.local/state/iac/cloud/boxes` (an encrypted copy saved after every change to `~/iac-state/boxes`) and OpenTofu's `infra/terraform.tfstate`. The Mac's copies are retired. Threadripper has the Google sign-ins and `~/.ssh/boxes`; a read-only plan of the real state there shows nothing to change. OpenTofu cannot run there, because gcloud is pinned for macOS only. Using it as the fallback for BOX-3 means moving `infra/terraform.tfstate` back to the Mac for that one operation.
-- Lane A, next BOX-3, approved: swap the boot disk on the same instance through IaC's engine. Delete the Ubuntu disk only once Alpine is qualified and a rollback by reattaching it has been shown. It waits for IaC CE-2's complete drill run (approved) and CE-5.
+- Lane A, next BOX-3, approved: swap the boot disk on the same instance through IaC's engine. Delete the Ubuntu disk only once Alpine is qualified and a rollback by reattaching it has been shown. IaC's drill and account adoption are done; it waits for the engine to accept boxes' resource names, then runs as CE-5. Afterwards the host is enrolled in IaC and Tailscale, public SSH is closed, and one small XSH project is worked on there, with memory, CPU, disk, traffic and finished tasks measured before a second lane is considered.
 - Lane B, next BOX-28, approved together with its model spend: first deploy ctrs at or after `e29b67a8` (bounded output) to Threadripper, then run a six-lane real-model swarm there and measure it.
 - Lane C: BOX-11. Parked branch: `experiment/cloud-read`, the 2026-12-19 cloud read experiment, which IaC's engine (CE-1) superseded. It is kept for reference only; delete it once nobody needs it.
 - First command: `cd ~/repos/boxes && git pull && TMPDIR=$HOME/.s/boxes make check`.

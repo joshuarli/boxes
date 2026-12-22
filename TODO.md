@@ -7,11 +7,11 @@ Next: 30
 
 - **Area:** Infrastructure
 - **Where:** infra/main.tf; infra/cloud-init.yaml; runbook/README.md
-- **Problem:** Moving to the new image replaces the instance or its boot disk, and the 30 GB Ubuntu boot disk then goes. prevent_destroy blocks that until it is lifted on purpose. The disk's contents were backed up and restored elsewhere on 2026-12-21 (runbook: The Ubuntu disk's backup); it held almost nothing of its own.
+- **Problem:** Moving to the new image replaces the instance or its boot disk, and the 30 GB Ubuntu boot disk then goes. prevent_destroy blocks that until it is lifted on purpose. The disk's contents were backed up and restored elsewhere on 2026-12-21 (runbook: The Ubuntu disk's backup); it held almost nothing of its own. IaC's complete instance drill passed on 2026-12-21 and the service account was adopted on 2026-12-22, so neither blocks this any more.
 - **Recommendation:** Approved by the owner on 2026-12-21: give the same instance a new Alpine boot disk through IaC's cloud engine. The drill has shown that Google allows it, and nothing is deleted. Keep the Ubuntu boot disk, protected, until Alpine is fully qualified and rolling back by reattaching it has been shown; only then delete it. Then add the protected data disk, enroll Tailscale, close public SSH, delete cloud-init.yaml and delete the uploaded image. If the engine is not ready, OpenTofu remains the fallback, but it runs only on a Mac (gcloud is pinned for macOS), so move infra/terraform.tfstate back to the Mac for that operation.
 - **Fix with:** none
 - **Effort:** M
-- **Blocked by:** external: joshuarli/iac CE-2 needs one complete run of the instance drill (approved 2026-12-21)
+- **Blocked by:** external: joshuarli/iac must let its engine change boxes' resources by exact name; today it refuses any name that does not start with iac-trial-
 
 ### BOX-4 · P2 · Bring the host under IaC
 
@@ -46,12 +46,11 @@ Next: 30
 
 - **Area:** Core product / agents
 - **Where:** ~/usr tools/swarm; docs/swarm.md
-- **Problem:** usr's swarm and its attack test have run only on a Mac, with a copy of boxes adapted to the Mac's engine and a scripted model. Nothing has run on Linux, with unmodified boxes, or with a real model.
-- **Recommendation:** Approved by the owner on 2026-12-21: real-model spend for this qualification, and deploying ctrs at or after e29b67a8 (bounded output) to Threadripper first. Deploy ctrs, then run `sh tools/swarm/tests/test.sh attacks HOST` and one six-lane real-model swarm against container environments on Threadripper, measuring wall time, the engine's memory and each lane's outcome.
-- **Progress (2026-12-21):** ctrs release 93944248 (bounded output, agent protocol 14) is qualified in an isolated namespace and ready to install, with the usr pin in usr #276 (CI green, held until the install). The install is held because restarting `/run/ctrs` also stops `niceforge-local-amd64`, the persistent Niceforge CI instance that the niceforge-linuxqual session runs from m1-max. Its restart policy is `no`, and its controller, forge and runner are started by `make local-up` inside it (niceforge docs/forge.md). That session was asked over agent-mail at 07:55 UTC for a window and has not answered.
-- **Unblock:** that session or the owner agrees a window. Then: `make local-down` in the container, the OpenRC upgrade from ctrs docs/install.md, `docker start niceforge-local-amd64`, `make local-up LOCAL_ROOT=/home/josh/d/nfl`, merge usr #276, then the attack test and the six-lane swarm.
+- **Problem:** usr's swarm and its attack test have run only on a Mac, with a copy of boxes adapted to the Mac's engine and a scripted model. Nothing has run on Linux, with unmodified boxes, or with a real model. ctrs release 93944248 (bounded output, agent protocol 14) is qualified in an isolated namespace and ready to install, with the usr pin in usr #276 (CI green, held until the install). Installing it restarts Threadripper's whole container engine, which also runs production containers (stats-edge, stuff-tunnel, stuff-dns and the Discover and Nanoshop services). niceforge-local-amd64 held the install before; it is stopped since 2026-12-22 and no longer does.
+- **Recommendation:** Approved by the owner on 2026-12-21: real-model spend for this qualification, and deploying ctrs at or after e29b67a8 (bounded output) to Threadripper first. Deploy ctrs, then run `sh tools/swarm/tests/test.sh attacks HOST` and one six-lane real-model swarm against container environments on Threadripper, measuring wall time, the engine's memory and each lane's outcome. For the install, agree a time with the owner because public services stop briefly, follow the OpenRC upgrade in ctrs docs/install.md, check that every production container is back, then merge usr #276.
 - **Fix with:** none
 - **Effort:** S
+- **Blocked by:** owner: a time for the container engine restart
 
 ### BOX-29 · P4 · Prove on APFS that fsync of a directory writes a new symbolic link
 
