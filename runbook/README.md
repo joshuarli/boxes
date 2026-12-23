@@ -1,18 +1,8 @@
 # Runbook
 
-## Sign in to Google Cloud
-
-```sh
-make infra-login
-```
-
-This signs in as `joshua.r.li.98@gmail.com` in `~/.config/gcloud-boxes`. That configuration is separate from the default one. The project is `default-512823`.
-
-`gcloud` and its pinned Python stay until IaC's own sign-in acts as `iac-engine` (iac [roadmap](https://github.com/joshuarli/iac/blob/master/docs/roadmap.md#campaign-cloud-engine), campaign cloud engine); until then IaC takes its short-lived token from `gcloud` on a Mac.
-
 ## Change the Google Cloud resources
 
-IaC owns the resources of boxes in `inventory/cloud/boxes.toml` since 2026-12-22. Change them from the IaC checkout with its cloud engine. Its [cloud-engine.md](https://github.com/joshuarli/iac/blob/master/docs/cloud-engine.md) describes the commands, the state and its backups.
+IaC owns the resources of boxes in `inventory/cloud/boxes.toml` since 2026-12-22. Change them from the IaC checkout with its cloud engine. Its [cloud-engine.md](https://github.com/joshuarli/iac/blob/master/docs/cloud-engine.md) describes the commands, the state and its backups. The engine acts as `iac-engine`; [Signing in](https://github.com/joshuarli/iac/blob/master/docs/cloud-engine.md#signing-in) says how to sign in again if that is needed.
 
 For example, this plan changes nothing:
 

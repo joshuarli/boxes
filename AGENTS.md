@@ -16,7 +16,6 @@ Read the [charter](docs/charter.md) before design decisions and the [roadmap](do
 - `tools/setup.xsh`, `tools/tasks.xsh`: toolchain setup and the repository's tasks, run by Buildlib.
 - `bootstrap/`: Buildlib's task entry, copied verbatim, and its lock. Never edit either by hand.
 - `sources.lock.json`, `tools.lock.json`: upstream and owned tool pins.
-- `infra/`: `infra.xsh`, the gcloud sign-in kept for IaC. Google Cloud resources are owned by IaC in its `inventory/cloud/boxes.toml`.
 - `tests/`: `*_test.xsh`, all offline.
 
 ## Rules
@@ -24,7 +23,6 @@ Read the [charter](docs/charter.md) before design decisions and the [roadmap](do
 - Every tool comes from a lock through `make setup`. No Homebrew, no reliance on a tool found on `PATH`.
 - XSH for logic, POSIX `sh` only to reach the pinned runtime.
 - `make check` never contacts a host. Run it before reporting a change done.
-- Google Cloud access uses only the personal account, in `~/.config/gcloud-boxes`. Never use or change the default gcloud configuration, which holds a work login.
-- Change Google Cloud resources only through IaC's cloud engine, from the IaC checkout. Its `docs/cloud-engine.md` describes how.
+- Change Google Cloud resources only through IaC's cloud engine, from the IaC checkout. They are declared in its `inventory/cloud/boxes.toml`, and its `docs/cloud-engine.md` describes how to sign in and make changes. Never use `gcloud` here: its default configuration holds a work login.
 - Do not copy code, configuration or credentials from Box2. See [provenance](docs/charter.md#provenance).
 - Help lists only commands that work.

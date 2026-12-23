@@ -8,9 +8,8 @@ Run `make setup` once, then:
 | `make lint` | Type-checks the XSH code |
 | `make test` | Type-checks and tests the XSH code |
 | `make clean` | Removes the links in `.tools`. `make setup` restores them from the cache |
-| `make infra-login` | Signs in to Google Cloud as the personal account |
 
-Only the `image` commands, `make infra-login` and the first `make setup` use the network. The tests keep their temporary files in `~/.s/boxes`, because tmux needs short socket paths.
+Only the `image` commands and the first `make setup` use the network. The tests keep their temporary files in `~/.s/boxes`, because tmux needs short socket paths.
 
 The `lint` and `test` workflows run the same commands. GitHub does not run hosted jobs for this account's private repositories, so a failed job there may never have started. Record a local `make check` in the pull request, on Linux as well as macOS.
 

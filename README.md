@@ -13,7 +13,7 @@ make setup
 bin/boxes doctor
 ```
 
-`make setup` downloads every other tool through [Buildlib](https://github.com/laputa-systems/buildlib), checks each against the committed locks, caches it by digest and links it into `.tools/bin`. It installs nothing system-wide and a repeat run uses no network. `gcloud` is pinned for macOS only; the [runbook](runbook/README.md#sign-in-to-google-cloud) says why and when it goes.
+`make setup` downloads every other tool through [Buildlib](https://github.com/laputa-systems/buildlib), checks each against the committed locks, caches it by digest and links it into `.tools/bin`. It installs nothing system-wide and a repeat run uses no network.
 
 ## Use
 

@@ -3,10 +3,9 @@ TMPDIR := $(CURDIR)/.work/tmp
 # The tests start tmux, whose socket paths may have about 100 bytes. A checkout inside an environment is too deep.
 TEST_TMPDIR := $(HOME)/.s/boxes
 BUILDLIB := sh bootstrap/buildlib-tasks
-INFRA := .tools/bin/xsh infra/infra.xsh --
 export TMPDIR
 
-.PHONY: help setup check lint test test-ci clean image image-lock image-qualify infra-login
+.PHONY: help setup check lint test test-ci clean image image-lock image-qualify
 
 help:
 	@printf '%s\n' \
@@ -18,8 +17,7 @@ help:
 	  'make clean         remove the toolchain links; make setup restores them' \
 	  'make image         build the control host image from its package lock, on Linux with KVM' \
 	  'make image-qualify boot the newest image in QEMU and check it over IPv6-only internet' \
-	  'make image-lock    resolve the packages of the image again and rewrite the lock' \
-	  'make infra-login   sign in to Google Cloud with the personal account'
+	  'make image-lock    resolve the packages of the image again and rewrite the lock'
 
 $(TMPDIR) $(TEST_TMPDIR):
 	@mkdir -p "$@"
@@ -38,9 +36,3 @@ test-ci:
 
 clean:
 	@rm -rf .tools
-
-.tools/bin/xsh:
-	@echo 'run: make setup' >&2; exit 1
-
-infra-login: | .tools/bin/xsh
-	@$(INFRA) $(@:infra-%=%)
