@@ -86,27 +86,6 @@
       "member": "tmux"
     },
     {
-      "name": "gcloud-aarch64-apple-darwin",
-      "version": "596.0.1",
-      "url": "https://dl.google.com/dl/cloudsdk/channels/rapid/downloads/google-cloud-cli-596.0.1-darwin-arm.tar.gz",
-      "size": 55619107,
-      "sha256": "1d1a08e750c51f2d5864fec2b56231771e47718f80c887fab887d7a73730f3f3",
-      "target": "aarch64-apple-darwin",
-      "program": "gcloud",
-      "member": "google-cloud-sdk/bin/gcloud"
-    },
-    {
-      "name": "gcloud-python-aarch64-apple-darwin",
-      "version": "3.14.11+20261215",
-      "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.14.11%2B20261215-aarch64-apple-darwin-install_only_stripped.tar.gz",
-      "size": 24151264,
-      "sha256": "31560ea435133f1f81691492e56a84471e618ce242a835eb87e24c79c57c993c",
-      "target": "aarch64-apple-darwin",
-      "program": "gcloud-python",
-      "member": "python/bin/python3.14",
-      "purpose": "Runs gcloud. The owned CPython 3.15.1 cannot: its rustls-backed ssl module raises NotImplementedError when gcloud sets SSLContext.options."
-    },
-    {
       "name": "ctrs-aarch64-unknown-linux-musl",
       "version": "7d96729a1c1dbfd9c8843b26466eb4b8fa8c1a90",
       "url": "https://github.com/joshuarli/ctrs/releases/download/release-7d96729a1c1dbfd9c8843b26466eb4b8fa8c1a90/ctrs-aarch64-unknown-linux-musl.tar.xz",

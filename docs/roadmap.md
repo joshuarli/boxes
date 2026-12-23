@@ -6,7 +6,7 @@ This is the single plan for this repository: all current and future work, and th
 
 **resumed 2026-12-22.** The owner wants the control host doing real XSH work, not only running. Threadripper is the only cloud controller.
 - Last accepted: `main` at `88893d5`. `make check` is green on Threadripper (119 passed).
-- Threadripper holds the only cloud state, in `~/.local/state/iac/cloud/boxes`, with an encrypted copy after every change on m1-max, in `~/iac-state/boxes`. OpenTofu is gone from this repository; its last state is kept in `~/backups/boxes-opentofu/` on Threadripper.
+- Threadripper holds the only cloud state, in `~/.local/state/iac/cloud/boxes`, with an encrypted copy after every change on m1-max, in `~/iac-state/boxes`. OpenTofu is gone from this repository; its last state is kept in `~/backups/boxes-opentofu/` on Threadripper. So is `gcloud`, since IaC's own sign-in acts as `iac-engine` (2026-12-23).
 - Lane A: the control host has run our Alpine image since 2026-12-22, with a separate data disk. Rolling back to Ubuntu and forward again was shown the same day. The first real change was tested and committed there: IaC's `16a5d35`. A hard reset during a job was also shown: both disks recovered, the job was reported as `lost`, and its commit and worktree were intact. What the host is good for is in [What the control host can do](architecture.md#what-the-control-host-can-do).
 - Lane A: BOX-3 and BOX-4 are done (2026-12-22). The Ubuntu disk is deleted, the host is in IaC's inventory, and it is reached over Tailscale only; access came back by itself after two reboots. Next: use the host for real light work through `boxes --host josh@boxes`. BOX-10 waits until Secure Boot matters.
 - Lane B, next BOX-28, approved together with its model spend: first deploy ctrs at or after `e29b67a8` (bounded output) to Threadripper, then run a six-lane real-model swarm there and measure it.
@@ -21,8 +21,6 @@ Four lanes run in parallel. Nothing in lanes B, C or D waits for the control hos
 | B Core product | Environments, jobs and copies work on a local machine, then over SSH | BOX-28 | |
 | C Fleet compliance | Fleet policy and CI check every change | BOX-11 | |
 | D Compute research | Evidence for choosing a VM backend. Storage is [measured](rfc/BOX-5-lifecycle.md#snapshots-and-forks) | Waits for the fleet's microVM comparison | VM backend |
-
-`gcloud` leaves once the owner has signed in through IaC itself; that work is the cloud engine campaign in [IaC's roadmap](https://github.com/joshuarli/iac/blob/master/docs/roadmap.md#campaign-cloud-engine). Until then, do not improve how it is installed.
 
 ## Milestones
 

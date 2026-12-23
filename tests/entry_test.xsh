@@ -22,16 +22,6 @@ test a_redirected_version_is_one_stable_line {
   assert out.code == 0 and out.stderr == "" and out.stdout == "boxes 0.4.0\n"
 }
 
-test infra_refuses_bad_usage_before_it_needs_credentials {
-  let xsh = fs.cwd()? / ".tools/bin/xsh"
-  let help = run.capture --text $xsh infra/infra.xsh --
-  assert help.status.ok and "infra-login" in help.stdout
-  for words in [["destroy"], ["login", "extra"]] {
-    let refused = run.capture --text $xsh infra/infra.xsh -- @words
-    assert refused.status.exit_code()? == 2 and refused.stdout == "" and words[-1] in refused.stderr
-  }
-}
-
 test doctor_json_is_one_document {
   let out = boxes(["doctor", "--json"])?
   assert out.code == 0 and out.stderr == ""
