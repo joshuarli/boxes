@@ -1,5 +1,7 @@
 # boxes
 
+**This moved to [`boxes/` in joshuarli/iac](https://github.com/joshuarli/iac/tree/master/boxes) on 2026-12-23, with its history. This repository is archived and no longer changes.**
+
 Personal remote development environments: one small always-on control host, reached over SSH and Tailscale, with larger builds sent to machines that can do them.
 
 Today `boxes` makes, uses and removes environments on the machine you are using, runs jobs in them that outlive your terminal, and copies them. With `--host` it does the same on another machine over SSH. The control host cannot run it [yet](docs/roadmap.md).
